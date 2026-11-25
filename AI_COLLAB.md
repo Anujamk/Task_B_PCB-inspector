@@ -1,0 +1,38 @@
+## DECISION 1:
+AI suggested: ZNCC as the main score, colour histogram as the second score, and SSIM only for drawing the heatmap.
+I decided: Not to use heatmaps.
+Why: People using the app dont need noisy heatmaps and they dont help to detect missing parts in our use case.
+Evidence: Chat excerpt #1
+
+
+## CHAT EXCERPT 1:
+AI: SSIM map - a good visual of where inside the box things changed, but not a decision input. That avoids counting the same evidence twice.
+Me: do we need a heatmap? since its only to check missing parts
+AI: heatmap in main UI (noisy, confuses users)
+
+
+## DECISION 2:
+AI suggested: downgrade uploaded image to 2000px
+I decided: to use a dynamic downscaling depending on the annotating size.
+Why: downgrading means smaller annotates cant be properly measured, but 4000px for every copy takes too much space.
+Evidence: chat excerpt 2
+
+
+## CHAT EXCERPT 2:
+AI: Downscaling on upload: the long side is capped at about 2000 px, done in the backend.
+Me: can we downscale the crops based on if they have enough pixels? so that if we need to mark a tiny part then we still have the original quality which has more pixels and larger parts can be downscaled?
+
+
+## DECISION 3:
+AI suggested: To use colour HSV histogram as + ZNCC to decide for missing parts.
+I decided: To use ZNCC for the main comparison and only to fall back on histogram if ZNCC marks part as missing.
+why: Since the use case is (the user upload photos of
+the same board taken the same way) ZNCC should be enough and use histogram only as a backup check, hence saving time and computation.
+Evidence: Chat excerpt 3
+
+
+## CHAT EXCERPT 3:
+AI: ZNCC as the main score, colour histogram as the second score, and SSIM only for drawing the heatmap.
+I decided: lets do E since the main agenda is to check for missing part on the same board with a picture taken the same way, if the rule is consistent then only ZNCC is applied if not then we have a backup to rely upon.
+
+

@@ -1,0 +1,43 @@
+# CLAUDE.md — instructions for Claude Code
+
+## Project
+Offline web app that finds missing parts on a PCB. User uploads a reference photo of a good board, draws and names a box per part once, then uploads up to 3 test photos (same board, same camera position). The app says which named parts are missing and shows where; if none, a green "OK".
+Take-home Task B for a Data Analytics / ML internship. Live demo on unseen data + interview about decisions.
+
+## Working rules (follow strictly)
+- **Follow `ROADMAP.md`.** Work on one step at a time, only the step I name.
+- **Plan before code.** For each step, post a short plan (files, approach, open questions) and wait for my OK.
+- **Stop at every ⛔ checkpoint.** Show results/numbers and wait for my decision. Don't pick on my behalf.
+- **Ask before:** adding a dependency, changing a locked decision, changing the API contract, or changing folder structure.
+- After each step report: what changed, any choices you made yourself, how you checked it, the next step.
+- Suggest a commit message `step X.Y: <summary>`; keep commits small.
+- If something in a locked decision looks wrong, say so with evidence — don't silently work around it.
+
+## Hard constraints
+- **Fully offline at runtime.** No network calls, no CDNs, no telemetry. All JS/CSS/fonts in `static/` (Konva in `static/vendor/`).
+- Python 3.12, Windows dev machine (use `pathlib`, no POSIX-only assumptions).
+- Server binds `127.0.0.1` only.
+- `cv/` is pure Python (OpenCV + NumPy). **No FastAPI imports in `cv/`.** The API layer calls `cv/`.
+- Use `opencv-python-headless`. Don't add scikit-image, torch or similar without asking.
+- Pin every dependency version in `requirements.txt`.
+
+## Locked decisions (details in DECISIONS.md)
+1. Classical CV core; deep features (PatchCore-style) only as a later fallback behind the scorer interface.
+2. Alignment: B now (resize to reference size + per-region local search) behind `align(ref, test) -> (img, info)`; C (homography + ECC) later in Phase 5.
+3. Scoring: ZNCC (`matchTemplate` TM_CCOEFF_NORMED over a local search window) main; HSV histogram (low-saturation pixels binned by brightness, Bhattacharyya) second. No SSIM/heatmap in main UI.
+4. Fusion rule E: ZNCC high → PRESENT; ZNCC low + hist changed → MISSING; ZNCC low + hist unchanged → PRESENT only if part is `colour_distinct`, else MISSING.
+5. Thresholds: per part, calibrated at annotation time from ~20 jittered copies of the padded crop; clamped by global floor/ceiling in config; `reliable` and `too_small` flags; board-level quality warning.
+6. FastAPI + plain HTML/CSS/JS + Konva. No React/Node/build step.
+7. On-disk profiles (`profiles/<id>/reference.jpg`, `display.jpg`, `parts.json`). Boxes in **full-res reference pixels**. Per-part scale `s = min(1, 48 / short_side)`, same `s` for reference/calibration/test crops, `INTER_AREA`. Search tolerance in full-res px × s. Fix EXIF rotation on load.
+8. Packaging: venv + `run.bat`. No executable.
+
+## API contract (change only with my approval)
+- `POST /profiles` (reference upload) → profile id
+- `GET /profiles`, `GET /profiles/{id}`
+- `PUT /profiles/{id}/parts` (boxes + names) → runs calibration, returns per-part warnings
+- `POST /profiles/{id}/inspect` (≤3 photos) → per photo: overall verdict, alignment/quality status, per part: name, box, verdict, zncc, hist, cut-offs
+
+## Code style
+- Type hints, small functions, docstrings explaining the *why* of CV choices (I must explain them in an interview).
+- Tunable numbers live in one `cv/config.py`, not scattered in code.
+- Tests in `tests/` with pytest; dev images in `data/dev/`.
