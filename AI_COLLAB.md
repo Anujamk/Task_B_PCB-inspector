@@ -36,3 +36,15 @@ AI: ZNCC as the main score, colour histogram as the second score, and SSIM only 
 I decided: lets do E since the main agenda is to check for missing part on the same board with a picture taken the same way, if the rule is consistent then only ZNCC is applied if not then we have a backup to rely upon.
 
 
+## DECISION 4:
+AI suggested: install Python 3.12 (the version in my own CLAUDE.md rules) because the existing venv was built with 3.14.
+I decided: to keep Python 3.14.
+Why: the app only runs on my own laptop, which already has 3.14, and all the pinned dependencies install on it. Installing another Python version adds work for no benefit.
+Evidence: Chat excerpt 4
+
+
+## CHAT EXCERPT 4:
+AI: Python: install Python 3.12 (`py install 3.12` or uv), or change the locked rule to 3.14? I'd go with 3.12, the rule as written: by the 30th, 3.14 may not have wheels for everything, and the demo machine is more likely to have 3.12.
+Me: i have to run the file on my laptop not a demo machine so current version should be fine.
+
+
