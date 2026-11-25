@@ -1,0 +1,7 @@
+# Batch files must keep Windows line endings: cmd.exe can mis-handle
+# labels/goto in LF-only .bat files.
+*.bat text eol=crlf
+
+# Vendored libraries are stored byte-for-byte so their SHA-256
+# (see static/vendor/VENDOR.md) still matches after a fresh clone.
+static/vendor/*.js binary
