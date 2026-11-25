@@ -15,7 +15,7 @@ Take-home Task B for a Data Analytics / ML internship. Live demo on unseen data 
 
 ## Hard constraints
 - **Fully offline at runtime.** No network calls, no CDNs, no telemetry. All JS/CSS/fonts in `static/` (Konva in `static/vendor/`).
-- Python 3.12, Windows dev machine (use `pathlib`, no POSIX-only assumptions).
+- Python 3.14, Windows dev machine (app runs on my own laptop only) (use `pathlib`, no POSIX-only assumptions).
 - Server binds `127.0.0.1` only.
 - `cv/` is pure Python (OpenCV + NumPy). **No FastAPI imports in `cv/`.** The API layer calls `cv/`.
 - Use `opencv-python-headless`. Don't add scikit-image, torch or similar without asking.

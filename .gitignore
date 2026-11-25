@@ -1,6 +1,20 @@
+# Python / venv
 .venv/
 __pycache__/
 *.pyc
+*.egg-info/
+.pytest_cache/
+
+# Editor
 .vscode/
-storage/
+
+# Runtime data: saved board profiles (keep the folder itself)
+profiles/*
+!profiles/.gitkeep
+
+# Offline wheelhouse (built in step 5.3)
+wheels/
+
+# Personal planning file
 ROADMAP.md
+DECISIONS.md
