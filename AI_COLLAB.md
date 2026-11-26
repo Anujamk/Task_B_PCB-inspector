@@ -48,3 +48,15 @@ AI: Python: install Python 3.12 (`py install 3.12` or uv), or change the locked 
 Me: i have to run the file on my laptop not a demo machine so current version should be fine.
 
 
+## DECISION 5:
+AI suggested: build `tools/paint_out.py` to make extra "missing" test images by inpainting part boxes with OpenCV (Telea).
+I decided: to drop inpainting and make the extra test images myself by pasting each missing part's crop from the Gemini images into the reference (colour-matched, soft edges), then applying the perturbation with a new random seed for each image.
+Why: the inpainted boxes came out as an obvious smooth "X" smear and also wiped out the solder pads and silkscreen, which stay on a real board when a part is removed. That makes missing parts far too easy to detect and would make the results look better than they are. Inpainting is also partly circular evidence, because calibration uses inpainted fakes too.
+Evidence: Chat excerpt 5
+
+
+## CHAT EXCERPT 5:
+AI: Telea fills each box with an "X" streak pattern. It also wipes the solder pads and silkscreen outline, which stay on a real board after a part is removed. These cases are much easier to catch than a real missing part, so they'll make recall look better than it is.
+Me: i got the test pictures generated with AI by paste each missing part's crop from your Gemini images into the reference (colour-matched, with soft edges), then apply the perturbation with a new random seed for each image. so you can remove the inpainting step
+
+
