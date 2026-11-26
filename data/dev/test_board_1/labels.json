@@ -1,0 +1,6 @@
+{
+  "complete_01.webp": {"missing": [], "source": "synthetic"},
+  "missing_L1_U2.webp": {"missing": ["L1", "U2"], "source": "gemini"},
+  "missing_Y1_D3.webp": {"missing": ["Y1", "D3"], "source": "gemini"},
+  "missing_UP_Y1_D3_lighting_changes.webp": {"missing": ["UP", "Y1", "D3"], "source": "gemini"}
+}
