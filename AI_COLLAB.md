@@ -73,3 +73,36 @@ AI: You're right that it isn't needed now. The aspect-ratio warning already catc
 Me: yes remove it
 
 
+## DECISION 7:
+AI suggested: shrink every part so its short side is 48 px before ZNCC (the planned default), and leave the final choice of 32 / 48 / 64 to the CP2 numbers.
+I decided: to use 96 px.
+Why: at 48 px the big chip UP (fine pin pitch) scored only 0.57 when the board was just shifted, with nothing missing, which is close to the ~0.3 expected for a missing part. At 96 px every present part stays at 0.90 or above. 96 keeps the most detail for more accurate ZNCC scores and costs only about 19 ms per 12 MP photo for all 6 parts.
+Evidence: Chat excerpt 7, and the two tables below (measured on test_board_1).
+
+Worst ZNCC of a present part after a pure shift (5 shifts up to 18 px):
+
+| Target short side | UP | U4 | U2 | L1 | Y1 | D3 |
+|---|---|---|---|---|---|---|
+| 32 | .85 | .79 | .86 | .78 | .93 | .98 |
+| 48 | .57 | .90 | .89 | .89 | .92 | .99 |
+| 64 | .79 | .89 | .96 | .96 | .96 | .99 |
+| 96 | .91 | .90 | .94 | .93 | .97 | 1.00 |
+
+ZNCC time per photo, all 6 parts (median of 200 runs, 8 threads):
+
+| Target short side | 1264x848 | 4000x2683 (12 MP) |
+|---|---|---|
+| 32 | 2.0 ms | 14.2 ms |
+| 48 | 2.8 ms | 14.3 ms |
+| 64 | 4.2 ms | 14.7 ms |
+| 96 | 7.2 ms | 19.1 ms |
+| full-res | 21.6 ms | 202 ms |
+
+
+## CHAT EXCERPT 7:
+AI: At 48 px, UP, the large chip with many pins, scores 0.57 with nothing missing. Its pin spacing is close to one shrunk pixel, so a fractional-pixel shift changes how the pins blur together.
+Me: how much time does it takes for ZNCC to process each target short side
+AI: Going from 48 to 64 or 96 costs only a few milliseconds. On the dev images 96 takes about 2.5× as long as 48, but that's still only 7 ms.
+Me: 96 works as 19 ms is not much, and it saves the most details for more accurate ZNCC scores.
+
+

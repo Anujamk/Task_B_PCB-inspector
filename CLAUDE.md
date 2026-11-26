@@ -28,7 +28,7 @@ Take-home Task B for a Data Analytics / ML internship. Live demo on unseen data 
 4. **ZNCC-first fusion**: ZNCC high → PRESENT; ZNCC low + hist changed → MISSING; ZNCC low + hist unchanged → PRESENT only if part is `colour_distinct`, else MISSING. The histogram can only clear a part, never flag one.
 5. Thresholds: per part, calibrated at annotation time from ~20 jittered copies of the padded crop; clamped by global floor/ceiling in config; `reliable` and `too_small` flags; board-level quality warning.
 6. FastAPI + plain HTML/CSS/JS + Konva. No React/Node/build step.
-7. On-disk profiles (`profiles/<id>/reference.jpg`, `display.jpg`, `parts.json`, `calibration.json`). Formats in ARCHITECTURE.md "Data formats". Boxes in **full-res reference pixels**. Per-part scale `s = min(1, 48 / short_side)`, same `s` for reference/calibration/test crops, `INTER_AREA`. Search tolerance in full-res px × s. Fix EXIF rotation on load.
+7. On-disk profiles (`profiles/<id>/reference.jpg`, `display.jpg`, `parts.json`, `calibration.json`). Formats in ARCHITECTURE.md "Data formats". Boxes in **full-res reference pixels**. Per-part scale `s = min(1, 96 / short_side)` (96 chosen over 48, AI_COLLAB decision 7), same `s` for reference/calibration/test crops, `INTER_AREA`. Search tolerance in full-res px × s. Fix EXIF rotation on load.
 8. Packaging: venv + `run.bat`. No executable.
 
 ## API contract (change only with my approval)
