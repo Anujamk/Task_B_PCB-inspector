@@ -10,3 +10,10 @@ DISPLAY_MAX_SIDE = 1600
 
 # JPEG quality of the display copy (display.jpg). Only for viewing, never scored.
 DISPLAY_JPEG_QUALITY = 90
+
+# --- Alignment (cv/align.py) ------------------------------------------------------
+
+# Max relative difference between test and reference aspect ratios that is
+# resized silently. Phones and editors round sizes by a few pixels; beyond this
+# the resize visibly stretches parts, so the result carries a warning.
+ASPECT_TOLERANCE = 0.02

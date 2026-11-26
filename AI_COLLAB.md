@@ -57,6 +57,19 @@ Evidence: Chat excerpt 5
 
 ## CHAT EXCERPT 5:
 AI: Telea fills each box with an "X" streak pattern. It also wipes the solder pads and silkscreen outline, which stay on a real board after a part is removed. These cases are much easier to catch than a real missing part, so they'll make recall look better than it is.
-Me: i got the test pictures generated with AI by paste each missing part's crop from your Gemini images into the reference (colour-matched, with soft edges), then apply the perturbation with a new random seed for each image. so you can remove the inpainting step
+Me: i got the test pictures generated with AI, paste each missing part's crop from your Gemini images into the reference (colour-matched, with soft edges), then apply the perturbation with a new random seed for each image. so you can remove the inpainting step
+
+
+## DECISION 6:
+AI suggested: in `cv/align.py`, fail a test photo outright when it is portrait and the reference is landscape (or the other way round).
+I decided: to remove that check.
+Why: the test photos are taken the same way from the same view, so the case does not come up. If it ever did, the aspect-ratio warning already flags it (a 1264x848 reference vs an 848x1264 photo is about 120% off), so the extra check only adds code to maintain and explain.
+Evidence: Chat excerpt 6
+
+
+## CHAT EXCERPT 6:
+Me: does the portrait/landscape check based on the reference picture, or did you hardcode either landscape or portrait? since the test photos are taken in the same way from the same view i dont see the necessity for this step right now.
+AI: You're right that it isn't needed now. The aspect-ratio warning already catches the same case.
+Me: yes remove it
 
 
