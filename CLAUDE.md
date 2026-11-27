@@ -24,7 +24,7 @@ Take-home Task B for a Data Analytics / ML internship. Live demo on unseen data 
 ## Locked decisions (details in DECISIONS.md)
 1. Classical CV core; deep features (PatchCore-style) only as a later fallback behind the scorer interface.
 2. Alignment: **resize-only alignment** now (resize to reference size + per-region local search) behind `align(ref, test) -> (img, info)`; **feature-based alignment** (keypoints → homography → ECC, resize-only fallback) later in Phase 5. Terms defined in ROADMAP.md "Terms used below".
-3. Scoring: ZNCC (`matchTemplate` TM_CCOEFF_NORMED over a local search window) main; HSV histogram (low-saturation pixels binned by brightness, Bhattacharyya) second. No SSIM/heatmap in main UI.
+3. Scoring: ZNCC (`matchTemplate` TM_CCOEFF_NORMED over a local search window) main; HSV histogram (low-colourfulness pixels, max−min of B,G,R < 25, binned by brightness relative to the box median; Bhattacharyya; after per-part colour correction with B,G,R gains from the surrounding ring) second. No SSIM/heatmap in main UI.
 4. **ZNCC-first fusion**: ZNCC high → PRESENT; ZNCC low + hist changed → MISSING; ZNCC low + hist unchanged → PRESENT only if part is `colour_distinct`, else MISSING. The histogram can only clear a part, never flag one.
 5. Thresholds: per part, calibrated at annotation time from ~20 jittered copies of the padded crop; clamped by global floor/ceiling in config; `reliable` and `too_small` flags; board-level quality warning.
 6. FastAPI + plain HTML/CSS/JS + Konva. No React/Node/build step.

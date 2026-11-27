@@ -97,6 +97,7 @@ ZNCC time per photo, all 6 parts (median of 200 runs, 8 threads):
 | 64 | 4.2 ms | 14.7 ms |
 | 96 | 7.2 ms | 19.1 ms |
 | full-res | 21.6 ms | 202 ms |
+| 96, grayscale (re-measured in step 2.4, `tools/score_dump.py --timing`) | 3.7 ms | 15.3 ms |
 
 
 ## CHAT EXCERPT 7:

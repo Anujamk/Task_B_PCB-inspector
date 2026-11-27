@@ -123,11 +123,15 @@ class Region:
         return self.part.name
 
 
-def make_region(part: Part, image_size: tuple[int, int]) -> Region:
-    """Build the template + search window geometry for one part."""
+def make_region(part: Part, image_size: tuple[int, int], target: int = config.TARGET_SHORT_SIDE) -> Region:
+    """Build the template + search window geometry for one part.
+
+    ``target`` is only overridden by tools/score_dump.py --timing, which compares
+    target sizes; the app always uses the config value.
+    """
     iw, ih = image_size
     x, y, w, h = part.box
-    s = part_scale(part.box)
+    s = part_scale(part.box, target)
     pad = search_tolerance_px(image_size)
 
     x0, y0 = max(0, x - pad), max(0, y - pad)
@@ -152,8 +156,8 @@ def make_region(part: Part, image_size: tuple[int, int]) -> Region:
     )
 
 
-def make_regions(parts: PartsFile) -> list[Region]:
-    return [make_region(p, parts.image_size) for p in parts.parts]
+def make_regions(parts: PartsFile, target: int = config.TARGET_SHORT_SIDE) -> list[Region]:
+    return [make_region(p, parts.image_size, target) for p in parts.parts]
 
 
 def crop_window(image: np.ndarray, region: Region) -> np.ndarray:
