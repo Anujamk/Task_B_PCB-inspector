@@ -1,26 +1,22 @@
 """Per-part scores: how well a test photo matches the reference at each part.
 
-Two scores per part (locked decision 3), combined later by ZNCC-first fusion
-(cv/inspect.py):
-
 - **ZNCC** (``matchTemplate`` with ``TM_CCOEFF_NORMED``) of the part's reference
   template slid over its search window in the test photo. Zero-mean and
   normalised, so a global brightness/contrast change (another lamp, auto
   exposure) leaves it unchanged; only a change in the *pattern* lowers it. The
-  sliding search absorbs camera drift up to the tolerance. Computed in
-  **grayscale**: ZNCC should judge shape/structure; colour is the histogram's
-  job, and using colour in both would count the same evidence twice. Grayscale
-  is also ~3x faster.
-- **HSV histogram** of the box at its *expected* position, compared with the
-  reference box by Bhattacharyya distance (0 = same, 1 = disjoint). Position-free
-  inside the box, so it is a second opinion that does not depend on the match.
-  Colourful pixels go into a hue x saturation histogram; greyish pixels (hue is
-  meaningless for them) go into brightness bins, brightness taken relative to
-  the region's median so exposure changes cancel out. Both halves share one
-  vector normalised to sum 1, so the split between "coloured" and "grey" also
-  counts. Before the histogram, the test box is colour-corrected with
-  per-channel gains from the ring of board around the part, so a white-balance
-  tint between photos does not look like a change.
+  sliding search absorbs camera drift up to the tolerance and gives the match
+  position. Computed in **grayscale**: ZNCC judges shape/structure, colour is
+  compared separately; grayscale is also ~3x faster.
+
+- **Colour comparison helpers** (``hsv_histogram``, ``bhattacharyya``,
+  ``ring_mask``), used by the core-vs-ring check (the box's core vs the ring of
+  board around it, in the same photo). Colourful pixels go into a hue x
+  saturation histogram; greyish pixels (hue is meaningless for them) go into
+  brightness bins, brightness relative to the region's median so exposure
+  changes cancel out.
+
+The HSV histogram *score* (test box vs reference box) was dropped as a decision
+signal; its colour correction and colour_distinct are parked in cv/parked/.
 
 Work is split into ``prepare_part`` (once per part, from the reference; reused
 by calibration) and ``score_part`` (per part, per test photo).
@@ -43,12 +39,6 @@ class PartModel:
 
     region: Region
     template: np.ndarray  # grayscale template at the part's scale
-    ref_hist: np.ndarray  # HSV histogram of the reference box (sums to 1)
-    ring_distance: float  # Bhattacharyya distance box vs surrounding ring
-    colour_distinct: bool
-    ring_rect: tuple[int, int, int, int]  # x0, y0, x1, y1 of the ring, full-res px
-    ring_sel: np.ndarray  # bool mask of ring pixels inside ring_rect
-    ref_ring_mean: np.ndarray  # mean B, G, R of the reference ring (colour correction)
 
     @property
     def name(self) -> str:
@@ -62,11 +52,9 @@ class PartScore:
     shift: tuple[float, float]  # (dx, dy) of the best match, full-res px
     box: tuple[float, float, float, float]  # matched box, full-res px
     at_edge: bool  # best match on the border of the search range
-    hist: float  # Bhattacharyya distance to the reference box, 0..1 (after colour correction)
-    gains: tuple[float, float, float]  # B, G, R colour-correction gains applied before the histogram
 
 
-# --- Histogram ----------------------------------------------------------------------
+# --- Colour comparison helpers ------------------------------------------------------
 
 def hsv_histogram(bgr: np.ndarray, mask: np.ndarray | None = None) -> np.ndarray:
     """Hue x saturation bins for colourful pixels + relative-brightness bins for greyish ones.
@@ -129,68 +117,17 @@ def ring_mask(image_shape: tuple[int, ...], box: tuple[int, int, int, int],
     return (x0, y0, x1, y1), mask
 
 
-def ring_mean(image: np.ndarray, rect: tuple[int, int, int, int], sel: np.ndarray) -> np.ndarray:
-    """Mean B, G, R over the ring pixels."""
-    x0, y0, x1, y1 = rect
-    return image[y0:y1, x0:x1][sel].astype(np.float64).mean(axis=0)
-
-
-def colour_gains(ref_mean: np.ndarray, test_mean: np.ndarray) -> np.ndarray:
-    """Per-channel gains that map the test ring's colour onto the reference ring's.
-
-    Why the ring: it is board right next to the part, so it sees the same
-    lighting as the part (handles uneven light, unlike one gain per photo),
-    and it excludes the box, so a missing part does not bend its own
-    correction. Clamped to [WB_GAIN_MIN, WB_GAIN_MAX].
-    """
-    gains = ref_mean / np.maximum(test_mean, 1.0)
-    return np.clip(gains, config.WB_GAIN_MIN, config.WB_GAIN_MAX)
-
-
-def apply_gains(bgr: np.ndarray, gains: np.ndarray) -> np.ndarray:
-    return np.clip(bgr.astype(np.float32) * gains.astype(np.float32), 0, 255).astype(np.uint8)
-
-
-def colour_distance_to_ring(reference: np.ndarray, box: tuple[int, int, int, int]) -> float:
-    """How different the part's colours are from the board right around it.
-
-    Computed on the full-res reference (once per part, so speed is irrelevant).
-    """
-    x, y, w, h = box
-    (x0, y0, x1, y1), mask = ring_mask(reference.shape, box)
-    ring = hsv_histogram(reference[y0:y1, x0:x1], mask)
-    part = hsv_histogram(reference[y:y + h, x:x + w])
-    return bhattacharyya(part, ring)
-
-
 # --- Prepare (reference, once) ------------------------------------------------------
 
-def _box_from_window(window: np.ndarray, region: Region) -> np.ndarray:
-    tx, ty, tw, th = region.template_rect
-    return window[ty:ty + th, tx:tx + tw]
-
-
 def prepare_part(reference: np.ndarray, region: Region) -> PartModel:
-    """Precompute the template, reference histogram and colour_distinct for one part.
+    """Precompute the grayscale template for one part.
 
-    Template and reference histogram come from the *scaled* reference window, so
-    the test box is compared at exactly the same scale and resampling.
+    The template is cut from the *scaled* reference window, so the test window
+    is compared at exactly the same scale and resampling.
     """
     window = crop_window(reference, region)
-    box_bgr = _box_from_window(window, region)
-    dist = colour_distance_to_ring(reference, region.part.box)
-    rect, mask = ring_mask(reference.shape, region.part.box)
-    sel = mask.astype(bool)
-    return PartModel(
-        region=region,
-        template=cv2.cvtColor(box_bgr, cv2.COLOR_BGR2GRAY),
-        ref_hist=hsv_histogram(box_bgr),
-        ring_distance=dist,
-        colour_distinct=dist > config.COLOUR_DISTINCT_MIN,
-        ring_rect=rect,
-        ring_sel=sel,
-        ref_ring_mean=ring_mean(reference, rect, sel),
-    )
+    tx, ty, tw, th = region.template_rect
+    return PartModel(region=region, template=cv2.cvtColor(window[ty:ty + th, tx:tx + tw], cv2.COLOR_BGR2GRAY))
 
 
 def prepare_parts(reference: np.ndarray, regions: list[Region]) -> list[PartModel]:
@@ -220,20 +157,14 @@ def zncc_match(model: PartModel, window_gray: np.ndarray) -> tuple[float, tuple[
 
 
 def score_part(model: PartModel, aligned_test: np.ndarray) -> PartScore:
-    """ZNCC (searched) + colour-corrected histogram (at the expected position) for one part.
+    """Searched ZNCC for one part.
 
     ``aligned_test`` must already be on the reference pixel grid (cv/align.py).
-    The window is cropped and scaled once and shared by both scores. ZNCC gets
-    no colour correction: it is already invariant to brightness/contrast.
-    The gains are applied after scaling, which is equivalent (both are linear).
     """
     window = crop_window(aligned_test, model.region)
     best, loc, at_edge = zncc_match(model, cv2.cvtColor(window, cv2.COLOR_BGR2GRAY))
     box, shift = match_to_box(model.region, loc)
-    gains = colour_gains(model.ref_ring_mean, ring_mean(aligned_test, model.ring_rect, model.ring_sel))
-    test_box = apply_gains(_box_from_window(window, model.region), gains)
-    hist = bhattacharyya(model.ref_hist, hsv_histogram(test_box))
-    return PartScore(model.name, best, shift, box, at_edge, hist, tuple(float(g) for g in gains))
+    return PartScore(model.name, best, shift, box, at_edge)
 
 
 def score_image(models: list[PartModel], aligned_test: np.ndarray) -> list[PartScore]:

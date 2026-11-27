@@ -37,8 +37,10 @@ SEARCH_TOLERANCE_FRAC = 0.015
 # too few pixels for a trustworthy pattern match.
 TOO_SMALL_PX = 16
 
-# --- Scoring (cv/score.py) ----------------------------------------------------------
-# Starting values (step 2.4); tuned at CP2/CP3 against the dev numbers.
+# --- Colour comparison (cv/score.py hsv_histogram + bhattacharyya) -----------------
+# Used by the core-vs-ring check (the box's core vs the board ring around it).
+# Was also the HSV histogram score, dropped as a decision signal.
+# Values set at CP2 (step 2.4).
 
 # Pixels whose colourfulness (max - min of B, G, R, 0-255) is below this are
 # "greyish": black chip bodies, silver solder, white silkscreen. Their hue is
@@ -61,22 +63,69 @@ HIST_SAT_BINS = 4
 # pixels across bin edges (present UP had 0.43 with absolute bins, 0.12 relative).
 HIST_VAL_BINS = 8
 
-# colour_distinct compares the part's box with a ring of board around it.
-# Ring width as a fraction of the box's short side (clipped to the image).
-# The same ring drives the colour correction below.
+# The ring of board around a part: width as a fraction of the box's short side
+# (clipped to the image).
 RING_WIDTH_FRAC = 0.25
 
-# Colour correction before the histogram: per-channel gains = reference ring
-# mean / test ring mean (B, G, R), applied to the test box. Cancels white-balance
-# tints: a +-10% tint moved present parts to 0.60-0.75 without it, 0.03-0.04
-# with it. Local (per part) rather than one gain for the whole photo, so uneven
-# lighting is handled too (global mean raised present Y1 to 0.31; local 0.22).
-# Gains are clamped so a ring that is very dark, blown out or covered cannot
-# produce extreme corrections.
+# --- EXPERIMENTAL (tools/normalized_drop.py only; nothing in the app reads these) ---
+# Candidate fusion rule "normalized drop, no decider": per part and check,
+# drop = (jitter median - score) / max(spread, SPREAD_FLOOR); MISSING if any drop > k.
+
+# Floor on the jitter spread, so a part whose jitter scores barely move (flat
+# part) does not turn tiny noise into a huge drop.
+EXP_SPREAD_FLOOR = 0.01
+
+# Core = middle fraction (per side) of the box, compared with the ring around the box.
+EXP_CORE_FRAC = 0.6
+
+# Ring fix (run v2): every OTHER annotated box, grown by this many px, is cut
+# out of a part's ring, so a missing neighbour cannot change it (run 1: U4's
+# ring reached into Y1's box -> present U4 core drop 4.5). Fixed px suits the
+# 1264 px dev images; would need scaling for 12 MP.
+EXP_RING_EXCLUDE_DILATE_PX = 4
+# Warn when a ring keeps less than this fraction of its pixels after the cut.
+EXP_RING_MIN_KEEP = 0.30
+
+# Jittered copies per part and their ranges (applied to the padded crop).
+# Run 1 used 20; run v2 uses 50.
+EXP_N_JITTER = 50
+EXP_JITTER_SHIFT_FRAC = 0.4  # x search tolerance
+EXP_JITTER_ROT_DEG = 0.5
+EXP_JITTER_BRIGHTNESS = 0.15  # gain 1 +- this
+EXP_JITTER_TINT = 0.05  # per-channel gain 1 +- this
+EXP_JITTER_BLUR_MAX = 1.0  # Gaussian sigma, px (applied only above 0.3)
+EXP_JITTER_NOISE = 2.0  # Gaussian noise sigma, 0-255 levels
+
+# k values reported. Run 1 used (2, 3, 4, 5, 6, 8).
+EXP_K_VALUES = (2.0, 2.2, 2.4, 2.6, 2.8, 3.0)
+
+# Whole-image perturbation of the colour-matched missing images
+# (tools/make_colour_matched.py), standing in for "same camera, new shot".
+EXP_PERTURB_ROT_DEG = 0.5
+EXP_PERTURB_SHIFT_PX = 4.0
+EXP_PERTURB_BRIGHTNESS = 0.10
+EXP_PERTURB_TINT = 0.05
+EXP_PERTURB_BLUR_MAX = 1.0
+EXP_PERTURB_NOISE = 2.0
+
+# Pad detection for same_colour_with_pads: metal = low colourfulness and V above
+# this percentile of the box. 75 found 47 of UP's 64 pins (bottom row missed);
+# 65 finds 59; 55 starts picking up white silkscreen (L1: 3 -> 18 regions).
+EXP_PAD_V_PERCENTILE = 65
+
+# --- PARKED (cv/parked/ only; nothing in the app reads these) ------------------------
+# Kept from the dropped histogram score in case they are needed again; delete
+# together with cv/parked/ once the app works without them.
+
+# Colour correction: per-channel gains = reference ring mean / test ring mean
+# (B, G, R). Cancelled white-balance tints for the histogram score: a +-10% tint
+# moved present parts to 0.60-0.75 without it, 0.03-0.04 with it. Local (per
+# part) rather than one gain per photo, so uneven lighting is handled too.
+# Clamped so a very dark, blown-out or covered ring cannot give extreme gains.
 WB_GAIN_MIN = 0.5
 WB_GAIN_MAX = 2.0
 
 # Bhattacharyya distance (0 = same, 1 = disjoint) between box and ring above
-# which the part counts as colour_distinct: a missing part would then change
-# the box's colours, so an unchanged histogram is evidence the part is there.
+# which a part counts as colour_distinct (its colours differ from the board).
+# Gated the histogram's "clear a part" path in the old ZNCC-first fusion.
 COLOUR_DISTINCT_MIN = 0.5

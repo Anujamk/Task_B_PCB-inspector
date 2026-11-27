@@ -1,9 +1,9 @@
-"""Print per-part ZNCC + histogram scores for every labelled test photo of a dev board.
+"""Print per-part ZNCC scores for every labelled test photo of a dev board.
 
     python tools/score_dump.py data/dev/test_board_1 [--timing] [--csv out.csv]
 
-Evidence for CP2: do present and missing parts separate, and is the histogram
-needed? ``--timing`` adds the ZNCC time per photo for several target short
+Evidence for CP2: do present and missing parts separate on ZNCC?
+``--timing`` adds the ZNCC time per photo for several target short
 sides (evidence for TARGET_SHORT_SIDE, AI_COLLAB decision 7).
 """
 
@@ -50,7 +50,6 @@ def score_board(board: Path) -> tuple[list[dict], list]:
                 "part": sc.name,
                 "label": "M" if sc.name in label["missing"] else "P",
                 "zncc": sc.zncc,
-                "hist": sc.hist,
                 "dx": sc.shift[0],
                 "dy": sc.shift[1],
                 "at_edge": sc.at_edge,
@@ -65,9 +64,9 @@ def print_per_image(rows: list[dict]) -> None:
         if r["image"] != current:
             current = r["image"]
             print(f"\n{current}  [{r['source']}]")
-            print(f"  {'part':<5} {'lbl':<3} {'zncc':>6} {'hist':>6} {'dx':>6} {'dy':>6}  edge")
+            print(f"  {'part':<5} {'lbl':<3} {'zncc':>6} {'dx':>6} {'dy':>6}  edge")
         edge = "EDGE" if r["at_edge"] else ""
-        print(f"  {r['part']:<5} {r['label']:<3} {r['zncc']:6.3f} {r['hist']:6.3f} {r['dx']:6.1f} {r['dy']:6.1f}  {edge}")
+        print(f"  {r['part']:<5} {r['label']:<3} {r['zncc']:6.3f} {r['dx']:6.1f} {r['dy']:6.1f}  {edge}")
 
 
 def _fmt(v: float | None) -> str:
@@ -77,19 +76,14 @@ def _fmt(v: float | None) -> str:
 def print_summary(rows: list[dict], models: list) -> None:
     print("\n== Separation per part (all sources) ==")
     print("  ZNCC: min over present vs max over missing (gap > 0 = a single cut-off separates them)")
-    print("  hist: max over present vs min over missing")
-    print(f"  {'part':<5} {'nP':>3} {'nM':>3} {'minP':>6} {'maxM':>6} {'gap':>6}   "
-          f"{'hP max':>6} {'hM min':>6}   {'ring':>5} distinct")
+    print(f"  {'part':<5} {'nP':>3} {'nM':>3} {'minP':>6} {'maxM':>6} {'gap':>6}")
     for m in models:
         pr = [r for r in rows if r["part"] == m.name and r["label"] == "P"]
         mi = [r for r in rows if r["part"] == m.name and r["label"] == "M"]
         min_p = min((r["zncc"] for r in pr), default=None)
         max_m = max((r["zncc"] for r in mi), default=None)
         gap = None if min_p is None or max_m is None else min_p - max_m
-        hp = max((r["hist"] for r in pr), default=None)
-        hm = min((r["hist"] for r in mi), default=None)
-        print(f"  {m.name:<5} {len(pr):>3} {len(mi):>3} {_fmt(min_p)} {_fmt(max_m)} {_fmt(gap)}   "
-              f"{_fmt(hp)} {_fmt(hm)}   {m.ring_distance:5.2f} {'yes' if m.colour_distinct else 'no'}")
+        print(f"  {m.name:<5} {len(pr):>3} {len(mi):>3} {_fmt(min_p)} {_fmt(max_m)} {_fmt(gap)}")
 
     print("\n== ZNCC by source: min present / max missing ==")
     sources = sorted({r["source"] for r in rows})

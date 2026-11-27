@@ -31,9 +31,13 @@ No version field: the format is expected to stay stable. If it ever changes, a
 ### `calibration.json`: computed per-part cut-offs (written by calibration only)
 
 Kept in a separate file next to `parts.json`, so recalibrating can never
-modify the user's annotation. Defined in step 2.5; it will hold, per part name:
-the ZNCC and histogram cut-offs and the `reliable`, `too_small` and
-`colour_distinct` flags.
+modify the user's annotation. Exact layout defined in step 2.5; it will hold,
+per part name, for each check (ZNCC and core-vs-ring) the "present" median and
+spread (median − min) from the jittered copies, plus the `reliable` and
+`too_small` flags; and the settings it was made with (number of copies, seed,
+spread floor, k), so a config change can be detected. Verdicts use
+normalized-drop fusion: `drop = (median − score) / max(spread, floor)`,
+MISSING if either check's drop > k.
 
 ### `labels.json`: ground truth for dev boards only (never used by the app)
 

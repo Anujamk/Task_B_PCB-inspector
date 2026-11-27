@@ -107,3 +107,27 @@ AI: Going from 48 to 64 or 96 costs only a few milliseconds. On the dev images 9
 Me: 96 works as 19 ms is not much, and it saves the most details for more accurate ZNCC scores.
 
 
+## DECISION 8:
+AI suggested: keep the colour histogram, and fix the big chip UP (present 0.813 vs missing 0.766 on ZNCC) by giving colour-distinct parts a fixed strict ZNCC cut-off of 0.90 and letting the histogram clear the present ones.
+I decided: "pins locate, centre decides": keep the whole-box ZNCC search only to find the part, then compare the box's centre with the ring of board around it in the same photo, and flag MISSING if either ZNCC or that centre-vs-ring check drops too far. The colour histogram is dropped.
+Why: UP's missing version still had all its pins, and the pins carried 92% of the ZNCC score, so ZNCC alone could not tell it apart. The histogram could only clear false alarms, but the real failure was misses on large ICs. The centre-vs-ring check compares colour within one photo, so lighting cancels out, and it can flag a missing part.
+Evidence: Chat excerpt 8, and the numbers below (test_board_1).
+
+UP, centre-vs-ring difference as a fraction of the reference's:
+
+| photo | UP | ratio |
+|---|---|---|
+| complete_01 / 02 / 03 | present | 1.00 / 1.00 / 1.00 |
+| missing_UP_Y1_D3_lighting | missing | 0.33 |
+| tp_01_UP / tp_11 | missing | 0.35 / 0.34 |
+
+Normalized-drop rule (ZNCC + centre-vs-ring, 50 jitter copies, other boxes cut out of the ring), 11 parts incl. 5 passives, 387 present and 53 missing checks incl. colour-matched fakes: zero wrong verdicts for k from 2.0 to 2.6.
+
+
+## CHAT EXCERPT 8:
+AI: Fixed 0.90 ZNCC cut-off for colour-distinct parts, with the learned cut-off for the others. This is the only option that gets board #1 fully right, but it relies on the histogram.
+Me: why is UP's missing part scoring so high?
+AI: The Gemini-generated "missing UP" removed only the chip's body; all its pins are still there. 92% of the template's structure is in the pin rows.
+Me: Pins locate, centre decides. Keep the whole-box ZNCC search to find the match position. Then, at that position, compare how much the centre differs from the ring of board around the box, against the same comparison in the reference. Flag MISSING if the whole-box ZNCC fails, or if that centre-vs-ring difference has collapsed.
+
+

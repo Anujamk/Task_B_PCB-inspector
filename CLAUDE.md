@@ -24,9 +24,9 @@ Take-home Task B for a Data Analytics / ML internship. Live demo on unseen data 
 ## Locked decisions (details in DECISIONS.md)
 1. Classical CV core; deep features (PatchCore-style) only as a later fallback behind the scorer interface.
 2. Alignment: **resize-only alignment** now (resize to reference size + per-region local search) behind `align(ref, test) -> (img, info)`; **feature-based alignment** (keypoints → homography → ECC, resize-only fallback) later in Phase 5. Terms defined in ROADMAP.md "Terms used below".
-3. Scoring: ZNCC (`matchTemplate` TM_CCOEFF_NORMED over a local search window) main; HSV histogram (low-colourfulness pixels, max−min of B,G,R < 25, binned by brightness relative to the box median; Bhattacharyya; after per-part colour correction with B,G,R gains from the surrounding ring) second. No SSIM/heatmap in main UI.
-4. **ZNCC-first fusion**: ZNCC high → PRESENT; ZNCC low + hist changed → MISSING; ZNCC low + hist unchanged → PRESENT only if part is `colour_distinct`, else MISSING. The histogram can only clear a part, never flag one.
-5. Thresholds: per part, calibrated at annotation time from ~20 jittered copies of the padded crop; clamped by global floor/ceiling in config; `reliable` and `too_small` flags; board-level quality warning.
+3. Scoring, two checks per part, both "higher = present": **ZNCC** (`matchTemplate` TM_CCOEFF_NORMED, grayscale, over a local search window; gives the match position) and **core-vs-ring** (at the match position, HSV histogram of the box's core, middle 60%, vs the ring of board just outside the box in the same photo, other annotated boxes +4 px cut out of the ring; low-colourfulness pixels, max−min of B,G,R < 25, binned by brightness relative to the median; Bhattacharyya). "Pins locate, centre decides." The box-vs-reference HSV histogram score is dropped (DECISIONS #8); its colour gains and `colour_distinct` are parked in `cv/parked/`. No SSIM/heatmap in main UI.
+4. **Normalized-drop fusion** (no decider): per part and check, `drop = (jitter median − score) / max(median − min, spread floor)`; MISSING if either check's drop > k, else PRESENT. Either check can flag a part.
+5. Thresholds: per part, calibrated at annotation time from 50 jittered copies of the padded crop (median + median−min spread per check; spread floor in config); one global k, chosen at CP3 (board #1 run v2: zero errors for k between 1.12 and 2.78); `reliable` (definition at step 2.5) and `too_small` flags; board-level quality warning.
 6. FastAPI + plain HTML/CSS/JS + Konva. No React/Node/build step.
 7. On-disk profiles (`profiles/<id>/reference.jpg`, `display.jpg`, `parts.json`, `calibration.json`). Formats in ARCHITECTURE.md "Data formats". Boxes in **full-res reference pixels**. Per-part scale `s = min(1, 96 / short_side)` (96 chosen over 48, AI_COLLAB decision 7), same `s` for reference/calibration/test crops, `INTER_AREA`. Search tolerance in full-res px × s. Fix EXIF rotation on load.
 8. Packaging: venv + `run.bat`. No executable.
@@ -35,7 +35,7 @@ Take-home Task B for a Data Analytics / ML internship. Live demo on unseen data 
 - `POST /profiles` (reference upload) → profile id
 - `GET /profiles`, `GET /profiles/{id}`
 - `PUT /profiles/{id}/parts` (boxes + names) → runs calibration, returns per-part warnings
-- `POST /profiles/{id}/inspect` (≤3 photos) → per photo: overall verdict, alignment/quality status, per part: name, box, verdict, zncc, hist, cut-offs
+- `POST /profiles/{id}/inspect` (≤3 photos) → per photo: overall verdict, alignment/quality status, per part: name, box, verdict, zncc, core-vs-ring, both drops, k (and which check triggered)
 
 ## Code style
 - Type hints, small functions, docstrings explaining the *why* of CV choices (I must explain them in an interview).

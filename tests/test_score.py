@@ -1,4 +1,4 @@
-"""Tests for cv/score.py: ZNCC search, HSV histogram, colour_distinct."""
+"""Tests for cv/score.py: ZNCC search and the colour comparison helpers."""
 
 from __future__ import annotations
 
@@ -9,11 +9,11 @@ import numpy as np
 import pytest
 
 from cv.io import load_image
-from cv.regions import Part, load_parts, make_region, make_regions
+from cv.regions import Part, crop_window, load_parts, make_region, make_regions
 from cv.score import (
     bhattacharyya,
-    colour_distance_to_ring,
     hsv_histogram,
+    ring_mask,
     prepare_part,
     prepare_parts,
     score_image,
@@ -82,34 +82,32 @@ def test_empty_selection_gives_zeros_and_max_distance(reference) -> None:
 
 
 @pytest.mark.parametrize("gain", [0.8, 1.2, 1.4])
-def test_exposure_change_keeps_present_part_histogram(models, reference, gain) -> None:
-    """A darker/brighter photo of the same board: the histogram must stay close.
+def test_exposure_change_keeps_histogram_close(models, reference, gain) -> None:
+    """A darker/brighter photo of the same board: each part's histogram must stay close.
 
     Regression for CP2: with absolute brightness bins, an exposure change slid
-    UP's dark pixels across a bin edge (present UP 0.43). Brightness relative to
-    the median cancels it. Y1 reaches ~0.22 at x1.2 because its bright pixels
-    clip at 255. NOT covered: colour tints (white balance), see CP2 notes.
+    UP's dark pixels across a bin edge (UP 0.43). Brightness relative to the
+    median cancels it. Measured on the scaled box, as at CP2. Y1 reaches ~0.22
+    at x1.2 because its bright pixels clip at 255 (~0.28 at full resolution,
+    where fewer clipped pixels are averaged away).
     """
     lit = np.clip(reference.astype(np.float32) * gain, 0, 255).astype(np.uint8)
-    for sc in score_image(models, lit):
-        assert sc.hist < 0.25, (sc.name, sc.hist)
+
+    def box(img, region):
+        tx, ty, tw, th = region.template_rect
+        return crop_window(img, region)[ty:ty + th, tx:tx + tw]
+
+    for m in models:
+        d = bhattacharyya(hsv_histogram(box(reference, m.region)), hsv_histogram(box(lit, m.region)))
+        assert d < 0.25, (m.name, d)
 
 
-@pytest.mark.parametrize("bgr_gain", [(0.9, 1.0, 1.1), (1.1, 1.0, 0.9), (1.0, 1.1, 1.0)])
-def test_colour_tint_is_corrected(models, reference, bgr_gain) -> None:
-    """White-balance tints (+-10%): without the ring colour correction present
-    parts scored up to 0.75; with it they stay near 0."""
-    tinted = np.clip(reference.astype(np.float32) * np.array(bgr_gain), 0, 255).astype(np.uint8)
-    for sc in score_image(models, tinted):
-        assert sc.hist < 0.1, (sc.name, sc.hist, sc.gains)
-        assert sc.gains == pytest.approx([1 / g for g in bgr_gain], abs=0.03), sc.name
-
-
-def test_colour_gains_are_clamped() -> None:
-    from cv import config
-    from cv.score import colour_gains
-    g = colour_gains(np.array([200.0, 100.0, 100.0]), np.array([10.0, 100.0, 1000.0]))
-    assert g[0] == config.WB_GAIN_MAX and g[1] == pytest.approx(1.0) and g[2] == config.WB_GAIN_MIN
+def test_ring_mask_excludes_the_box_and_clips_at_the_edge() -> None:
+    (x0, y0, x1, y1), m = ring_mask((848, 1264, 3), (500, 400, 100, 60))  # ring 15 px (25% of 60)
+    assert (x0, y0, x1, y1) == (485, 385, 615, 475)
+    assert m[15:75, 15:115].sum() == 0 and m.sum() == m.size - 100 * 60
+    (x0, y0, _, _), _ = ring_mask((848, 1264, 3), (3, 2, 40, 40))
+    assert (x0, y0) == (0, 0)
 
 
 def test_bhattacharyya_matches_opencv(reference) -> None:
@@ -125,7 +123,6 @@ def test_bhattacharyya_matches_opencv(reference) -> None:
 def test_reference_scores_perfectly_against_itself(models, reference) -> None:
     for sc in score_image(models, reference):
         assert sc.zncc == pytest.approx(1.0, abs=1e-4), sc.name
-        assert sc.hist == pytest.approx(0.0, abs=1e-3), sc.name
         assert sc.shift == (0.0, 0.0) and not sc.at_edge, sc.name
 
 
@@ -138,7 +135,7 @@ def test_shifted_reference_is_found(models, reference) -> None:
         assert not sc.at_edge, sc.name
 
 
-# --- Missing part, colour_distinct, at_edge (synthetic) ------------------------------
+# --- Missing part, at_edge (synthetic) ------------------------------------------------
 
 def test_painted_out_part_scores_low() -> None:
     empty = board(1)
@@ -146,20 +143,8 @@ def test_painted_out_part_scores_low() -> None:
     model = prepare_part(ref, make_region(Part("chip", CHIP), SIZE))
     present = score_part(model, with_chip(board(2)))
     missing = score_part(model, empty)
-    assert present.zncc > 0.9 and present.hist < 0.3
+    assert present.zncc > 0.9
     assert missing.zncc < 0.4, missing.zncc
-    assert missing.hist > 0.5, missing.hist
-
-
-def test_colour_distinct_red_on_green_but_not_green_on_green() -> None:
-    red = with_chip(board(0), colour=(30, 30, 200))
-    green = board(0)
-    x, y, w, h = CHIP
-    cv2.rectangle(green, (x + 10, y + 12), (x + w - 10, y + h - 12), (30, 100, 30), -1)  # darker green block
-    region = make_region(Part("chip", CHIP), SIZE)
-    assert prepare_part(red, region).colour_distinct
-    assert not prepare_part(green, region).colour_distinct
-    assert colour_distance_to_ring(red, CHIP) > colour_distance_to_ring(green, CHIP)
 
 
 def blob_scene() -> np.ndarray:
