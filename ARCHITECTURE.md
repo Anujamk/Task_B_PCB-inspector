@@ -123,6 +123,17 @@ with a plain-English message: 400 bad input (e.g. a parts rule from "Data format
 | `GET /api/profiles/{id}` | | `Profile`, incl. `calibration` (`CalibrationReport`). Loading a profile whose calibration is out of date starts recalibration in the background: `state = "running"` with `progress`, then `notice = "Board recalibrated (settings changed)"`, shown once |
 | `PUT /api/profiles/{id}/parts` | `PartsIn` `{parts: [{name, box}]}`, boxes in full-res reference px | `CalibrationReport` (calibrates, then saves `parts.json` + `calibration.json`) |
 | `POST /api/profiles/{id}/inspect` | multipart: 1-3 `photos` | `InspectResponse` `{photos: [PhotoResultOut], notice}`, in upload order (`notice`: the one-time recalibration message, if not yet shown); waits if calibration is still running. Field rules: "Inspect result" above |
+| `GET /api/profiles/{id}/display.jpg` | | the display copy of the reference (for the annotation screen) |
+
+Errors (`{"detail": "..."}`, plain English):
+
+| Status | When |
+|---|---|
+| 400 | not an image / unsupported format, a parts rule broken (same messages as `parts.json`), no test photo |
+| 404 | unknown or malformed profile id |
+| 409 | inspect before any parts are saved |
+| 413 | file over 30 MB, image over 50 MP, more than 3 test photos |
+| 500 | calibration crashed (`Calibration failed: ...`; the profile's calibration state becomes `failed`) |
 
 Test photos are not stored or sent back: the UI shows the file the user picked
 (the browser applies EXIF rotation like `cv/io.py`) and scales boxes with the
