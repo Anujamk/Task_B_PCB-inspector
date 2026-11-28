@@ -32,10 +32,10 @@ Take-home Task B for a Data Analytics / ML internship. Live demo on unseen data 
 8. Packaging: venv + `run.bat`. No executable.
 
 ## API contract (change only with my approval)
-- `POST /profiles` (reference upload) → profile id
-- `GET /profiles`, `GET /profiles/{id}`
-- `PUT /profiles/{id}/parts` (boxes + names) → runs calibration, returns per-part warnings
-- `POST /profiles/{id}/inspect` (≤3 photos) → per photo: overall verdict (OK/MISSING, never "not inspected"), display (ok_green/ok_amber/missing), results_trustworthy, caveats [{code, severity high|warning, message}], checks (edge count/threshold, brightness, sharpness ratios), alignment status, per part: name, expected_box + matched_box + offset (test-photo px), verdict, zncc, core-vs-ring, both drops, k (and which check triggered). Details: ARCHITECTURE.md "Inspect result".
+- `POST /api/profiles` (reference upload) → profile id
+- `GET /api/profiles`, `GET /api/profiles/{id}`
+- `PUT /api/profiles/{id}/parts` (boxes + names) → runs calibration, returns per-part warnings
+- `POST /api/profiles/{id}/inspect` (≤3 photos) → per photo: overall verdict (OK/MISSING, never "not inspected"), display (ok_green/ok_amber/missing), results_trustworthy, caveats [{code, severity high|warning, message}], checks (edge count/threshold, brightness, sharpness ratios), alignment status, per part: name, expected_box + matched_box + offset (test-photo px), verdict, zncc, core-vs-ring, both drops, k (and which check triggered). Details: ARCHITECTURE.md "Inspect result".
 
 ## Code style
 - Type hints, small functions, docstrings explaining the *why* of CV choices (I must explain them in an interview).

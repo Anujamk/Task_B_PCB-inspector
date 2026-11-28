@@ -96,3 +96,318 @@ UI rules:
 | `missing` | Part names (from `parts.json`) that are missing in this image. `[]` = complete board. |
 | `source` | How the image was made, so the eval can report each group separately: `gemini` (AI-edited with parts removed), `perturbed` (complete board, camera/lighting change only), `transplant` (Gemini missing-part crops pasted into the reference, colour-matched with soft edges, then perturbed). |
 | `seed`, `rot`, `shift` | Optional, for reproducing generated images: random seed, rotation in degrees, `[dx, dy]` shift in pixels. Not used by the eval. |
+
+## API (agreed at CP5; all paths under /api/)
+
+Models in `app/schemas.py`; conversions from the `cv/` results live there too, so
+`cv/` stays free of FastAPI and Pydantic. Errors use FastAPI's `{"detail": "..."}`
+with a plain-English message: 400 bad input (e.g. a parts rule from "Data formats"),
+404 unknown profile, 413 too many or too large files.
+
+| Endpoint | Request | Response |
+|---|---|---|
+| `POST /api/profiles` | multipart: `reference` image, optional `name` (default: file name) | `Profile` (with its new `id`, a short random hex id) |
+| `GET /api/profiles` | | `list[ProfileSummary]` |
+| `GET /api/profiles/{id}` | | `Profile`, incl. `calibration` (`CalibrationReport`). Loading a profile whose calibration is out of date starts recalibration in the background: `state = "running"` with `progress`, then `notice = "Board recalibrated (settings changed)"`, shown once |
+| `PUT /api/profiles/{id}/parts` | `PartsIn` `{parts: [{name, box}]}`, boxes in full-res reference px | `CalibrationReport` (calibrates, then saves `parts.json` + `calibration.json`) |
+| `POST /api/profiles/{id}/inspect` | multipart: 1-3 `photos` | `InspectResponse` `{photos: [PhotoResultOut]}`, in upload order; waits if calibration is still running. Field rules: "Inspect result" above |
+
+Test photos are not stored or sent back: the UI shows the file the user picked
+(the browser applies EXIF rotation like `cv/io.py`) and scales boxes with the
+returned `image_size`.
+
+### Examples (real results, board #1)
+
+#### PUT /api/profiles/{id}/parts -> CalibrationReport (2 of 6 parts shown)
+
+```json
+{
+  "status": {
+    "state": "ready",
+    "progress": null,
+    "notice": null,
+    "error": null,
+    "elapsed_s": 6.4
+  },
+  "all_reliable": true,
+  "parts": [
+    {
+      "name": "UP",
+      "reliable": true,
+      "too_small": false,
+      "warnings": [],
+      "ring_kept": 0.9581,
+      "zncc": {"median": 0.9255, "spread": 0.043},
+      "core": {"median": 0.9164, "spread": 0.0074}
+    },
+    {
+      "name": "U4",
+      "reliable": true,
+      "too_small": false,
+      "warnings": [],
+      "ring_kept": 0.9288,
+      "zncc": {"median": 0.9532, "spread": 0.0258},
+      "core": {"median": 0.9299, "spread": 0.0073}
+    }
+  ]
+}
+```
+
+#### Calibration running (inside GET /api/profiles/{id})
+
+```json
+{
+  "state": "running",
+  "progress": {"done": 4, "total": 6},
+  "notice": null,
+  "error": null,
+  "elapsed_s": null
+}
+```
+
+#### Recalibrated after a settings change (shown once)
+
+```json
+{
+  "state": "ready",
+  "progress": null,
+  "notice": "Board recalibrated (settings changed)",
+  "error": null,
+  "elapsed_s": 6.4
+}
+```
+
+#### GET /api/profiles/{id} -> Profile (calibration omitted here, see above; 2 of 6 parts shown)
+
+```json
+{
+  "id": "3f9a1c2e",
+  "name": "test_board_1",
+  "created_at": "2026-11-28T21:00:00",
+  "n_parts": 6,
+  "calibration_state": "ready",
+  "image_size": [1264, 848],
+  "display_size": [1264, 848],
+  "display_scale": 1.0,
+  "display_url": "/api/profiles/3f9a1c2e/display.jpg",
+  "parts": [
+    {
+      "name": "UP",
+      "box": [64, 186, 342, 348]
+    },
+    {
+      "name": "U4",
+      "box": [864, 20, 372, 264]
+    }
+  ],
+  "calibration": null
+}
+```
+
+#### GET /api/profiles -> list[ProfileSummary]
+
+```json
+[
+  {
+    "id": "3f9a1c2e",
+    "name": "test_board_1",
+    "created_at": "2026-11-28T21:00:00",
+    "n_parts": 6,
+    "calibration_state": "ready"
+  }
+]
+```
+
+#### POST /api/profiles/{id}/inspect -> InspectResponse: an OK photo, a MISSING photo, a HIGH caveat (2 of 6 parts shown per photo)
+
+```json
+{
+  "photos": [
+    {
+      "filename": "complete_02.jpg",
+      "image_size": [1264, 848],
+      "verdict": "OK",
+      "display": "ok_green",
+      "results_trustworthy": true,
+      "missing": [],
+      "caveats": [],
+      "checks": {
+        "edge_count": 0,
+        "edge_threshold": 2,
+        "brightness_ratio": 0.9375,
+        "sharpness_ratio": 0.2913
+      },
+      "alignment": {
+        "method": "resize",
+        "status": "ok",
+        "message": ""
+      },
+      "parts": [
+        {
+          "name": "UP",
+          "verdict": "PRESENT",
+          "expected_box": [64, 186, 342, 348],
+          "matched_box": [60, 186, 342, 348],
+          "offset": [-4.0, 0.0],
+          "zncc": 0.8578,
+          "core": 0.9215,
+          "zncc_drop": 1.5733,
+          "core_drop": -0.5101,
+          "k": 3.8,
+          "trigger": null,
+          "at_edge": false,
+          "reliable": true,
+          "warnings": []
+        },
+        {
+          "name": "U4",
+          "verdict": "PRESENT",
+          "expected_box": [864, 20, 372, 264],
+          "matched_box": [861, 17, 372, 264],
+          "offset": [-3.0, -3.0],
+          "zncc": 0.9157,
+          "core": 0.9296,
+          "zncc_drop": 1.4501,
+          "core_drop": 0.0295,
+          "k": 3.8,
+          "trigger": null,
+          "at_edge": false,
+          "reliable": true,
+          "warnings": []
+        }
+      ],
+      "elapsed_ms": 37.5
+    },
+    {
+      "filename": "tp_06_UP_L1.jpg",
+      "image_size": [1264, 848],
+      "verdict": "MISSING",
+      "display": "missing",
+      "results_trustworthy": true,
+      "missing": [
+        "UP",
+        "L1"
+      ],
+      "caveats": [],
+      "checks": {
+        "edge_count": 0,
+        "edge_threshold": 2,
+        "brightness_ratio": 0.9271,
+        "sharpness_ratio": 0.5049
+      },
+      "alignment": {
+        "method": "resize",
+        "status": "ok",
+        "message": ""
+      },
+      "parts": [
+        {
+          "name": "UP",
+          "verdict": "MISSING",
+          "expected_box": [64, 186, 342, 348],
+          "matched_box": [60, 186, 342, 348],
+          "offset": [-4.0, 0.0],
+          "zncc": 0.685,
+          "core": 0.3629,
+          "zncc_drop": 5.5886,
+          "core_drop": 55.3537,
+          "k": 3.8,
+          "trigger": "both",
+          "at_edge": false,
+          "reliable": true,
+          "warnings": []
+        },
+        {
+          "name": "U4",
+          "verdict": "PRESENT",
+          "expected_box": [864, 20, 372, 264],
+          "matched_box": [861, 17, 372, 264],
+          "offset": [-3.0, -3.0],
+          "zncc": 0.9649,
+          "core": 0.9302,
+          "zncc_drop": -0.4554,
+          "core_drop": -0.0295,
+          "k": 3.8,
+          "trigger": null,
+          "at_edge": false,
+          "reliable": true,
+          "warnings": []
+        }
+      ],
+      "elapsed_ms": 36.0
+    },
+    {
+      "filename": "moved_35px.jpg",
+      "image_size": [1264, 848],
+      "verdict": "MISSING",
+      "display": "missing",
+      "results_trustworthy": false,
+      "missing": [
+        "UP",
+        "U2",
+        "L1",
+        "Y1",
+        "D3"
+      ],
+      "caveats": [
+        {
+          "code": "camera_moved",
+          "severity": "high",
+          "message": "Camera position changed (3 of 6 parts at the edge of their search area). These results may be wrong. Retake the photo from the reference position."
+        },
+        {
+          "code": "many_missing",
+          "severity": "warning",
+          "message": "Many parts are missing. If that's unexpected, check it's the same board under similar light and retake."
+        }
+      ],
+      "checks": {
+        "edge_count": 3,
+        "edge_threshold": 2,
+        "brightness_ratio": 1.0,
+        "sharpness_ratio": 0.9823
+      },
+      "alignment": {
+        "method": "resize",
+        "status": "ok",
+        "message": ""
+      },
+      "parts": [
+        {
+          "name": "UP",
+          "verdict": "MISSING",
+          "expected_box": [64, 186, 342, 348],
+          "matched_box": [85, 186, 342, 348],
+          "offset": [21.0, 0.0],
+          "zncc": 0.7447,
+          "core": 0.9234,
+          "zncc_drop": 4.2033,
+          "core_drop": -0.7035,
+          "k": 3.8,
+          "trigger": "zncc",
+          "at_edge": true,
+          "reliable": true,
+          "warnings": []
+        },
+        {
+          "name": "U4",
+          "verdict": "PRESENT",
+          "expected_box": [864, 20, 372, 264],
+          "matched_box": [880, 20, 372, 264],
+          "offset": [16.0, 0.0],
+          "zncc": 0.8625,
+          "core": 0.9223,
+          "zncc_drop": 3.5089,
+          "core_drop": 0.7583,
+          "k": 3.8,
+          "trigger": null,
+          "at_edge": false,
+          "reliable": true,
+          "warnings": []
+        }
+      ],
+      "elapsed_ms": 36.1
+    }
+  ]
+}
+```
