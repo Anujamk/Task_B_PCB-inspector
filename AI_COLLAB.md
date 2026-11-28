@@ -131,3 +131,26 @@ AI: The Gemini-generated "missing UP" removed only the chip's body; all its pins
 Me: Pins locate, centre decides. Keep the whole-box ZNCC search to find the match position. Then, at that position, compare how much the centre differs from the ring of board around the box, against the same comparison in the reference. Flag MISSING if the whole-box ZNCC fails, or if that centre-vs-ring difference has collapsed.
 
 
+## DECISION 9:
+AI suggested: calibration had used median − min as the spread (from run v2), with 50 copies and k still open. For CP3 the AI ran four spread methods over 8 seeds and reported them without picking one.
+I decided: spread = standard deviation, 200 jittered copies, k = 3.8. Before that, calibration was made fast by scaling each part's crop once and jittering the small crop. The jitter is converted to scaled pixels (shift, blur and noise × s); its ranges and the 0.01 floor stay as in v2.
+Why: k must not depend on the random draw of the calibration. median − min rests on the single most extreme copy, so each part's spread and the zero-error k range moved from seed to seed. The std uses every copy and was the most repeatable. 200 copies halve the seed-to-seed variation again. 3.8 sits inside the zero-error range of every seed with room on both sides.
+Evidence: `results/spread_experiment/summary.md` (board #1, 387 present / 53 missing checks, seeds 0–7).
+
+| spread (200 copies) | zero-error k, all 8 seeds | CV of a part's spread across seeds |
+|---|---|---|
+| median − min | 1.15–1.59 | 0.03–0.14 |
+| 1.4826 × MAD | 2.68–4.70 | 0.04–0.13 |
+| **std** | **3.01–4.92** | **0.02–0.08** |
+| median − 10th percentile | 2.09–3.01 | 0.05–0.15 |
+
+Speed: 55 s → 4.2 s for 11 parts × 50 copies at 4000 px. Equivalence (UP, D3, R1, 200 copies): medians within 0.01 (UP's ZNCC +0.02), and the per-copy difference from the new jitter equals the difference from just redrawing the noise. At 200 copies calibration takes ~8 s at dev size and ~16 s at 12 MP.
+
+
+## CHAT EXCERPT 9:
+AI: Spread experiment: every spread has a zero-error k for all 8 seeds at both 50 and 200 copies. The upper end is nearly always UP with its pads still there; the lower end is usually present U4 next to a transplanted part.
+Me: standard deviation, 200 copies, k = 3.8.
+AI: Y1 at 1.4× brightness now gives a histogram distance of 0.33, above the old test limit of 0.25.
+Me: The 0.25 limit on a histogram distance isn't what matters any more. The question is whether Y1 still reads as PRESENT.
+
+

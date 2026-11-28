@@ -35,7 +35,7 @@ from cv.score import prepare_parts, ring_mask, score_part  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 LIGHTING = "missing_UP_Y1_D3_lighting_changes.webp"
 MISSING_SETS = ("transplant", "gemini", "flat_same_colour", "same_colour_with_pads")
-DEFAULT_K = [2.0, 2.2, 2.4, 2.6, 2.8, 3.0]
+DEFAULT_K = [3.0, 3.4, 3.8, 4.2, 4.6]
 
 
 def table(header: list[str], rows: list[list]) -> str:
@@ -84,7 +84,7 @@ def main() -> None:
 
     # 1. calibration
     print(f"== Calibration ({args.parts}, {config.N_JITTER} copies per part, {t_cal:.1f} s) ==")
-    print(f"   spread = median - min; '*' = below SPREAD_FLOOR {config.SPREAD_FLOOR}, floor used\n")
+    print(f"   spread = std of the copies; '*' = below SPREAD_FLOOR {config.SPREAD_FLOOR}, floor used\n")
     rows = []
     for n in names:
         p = cal.parts[n]

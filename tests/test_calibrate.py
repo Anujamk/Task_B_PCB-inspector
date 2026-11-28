@@ -17,11 +17,23 @@ from cv.calibrate import (
     drop,
     is_current,
     load_calibration,
+    part_seed,
     save_calibration,
 )
 from cv.io import load_image
-from cv.regions import Part, PartsFile, load_parts
-from cv.score import core_rect, core_vs_ring, ring_keep_fraction, ring_mask, ring_with_exclusion
+from cv.regions import Part, PartsFile, crop_scaled, load_parts, make_region, make_regions
+from cv.score import (
+    core_rect,
+    core_vs_ring,
+    model_ring_kept,
+    prepare_part,
+    prepare_parts,
+    ring_keep_fraction,
+    ring_mask,
+    ring_with_exclusion,
+    score_crop,
+    score_part,
+)
 
 BOARD = Path(__file__).resolve().parent.parent / "data" / "dev" / "test_board_1"
 SIZE = (1264, 848)
@@ -99,8 +111,49 @@ def test_every_dev_part_is_calibrated_and_reliable(parts, cal) -> None:
     for name, p in cal.parts.items():
         assert p.reliable and not p.warnings, (name, p.warnings)
         for s in (p.zncc, p.core):
-            assert s.min <= s.median and s.spread == pytest.approx(s.median - s.min)
+            assert s.min <= s.median and 0 < s.spread < s.median - s.min  # std is below the full range
         assert p.zncc.median > 0.8 and p.core.median > 0.8, name
+
+
+def test_overexposed_metal_can_still_reads_present(parts, reference, cal) -> None:
+    """Y1 (shiny crystal can) in a photo 40% brighter than the reference: verdict PRESENT.
+
+    Was a 0.25 limit on a histogram distance (Y1 0.33 after the scaled-crop
+    change, because its highlights clip at 255). What matters is the verdict
+    under the chosen spread and k, not the raw distance.
+    """
+    lit = np.clip(reference.astype(np.float32) * 1.4, 0, 255).astype(np.uint8)
+    model = next(m for m in prepare_parts(reference, make_regions(parts)) if m.name == "Y1")
+    sc = score_part(model, lit)
+    p = cal.parts["Y1"]
+    worst = max(drop(sc.zncc, p.zncc), drop(sc.core, p.core))
+    assert worst <= config.DROP_K, (sc.zncc, sc.core, worst)
+
+
+def test_ring_map_cuts_out_other_parts(parts, reference) -> None:
+    models = prepare_parts(reference, make_regions(parts))
+    for m in models:
+        assert m.ring_map.shape == (m.region.crop_size[1], m.region.crop_size[0])
+    # Synthetic neighbour covering everything right of x = 590 in the part's crop.
+    region = make_region(Part("mid", (500, 400, 100, 60)), SIZE)
+    model = prepare_part(green_board(), region, ((590, 300, 700, 600),))
+    x0, y0 = region.crop[:2]
+    u0 = int(np.floor((590 - x0) * region.sx))
+    assert model.ring_map[:, u0:].sum() == 0 and model.ring_map[:, :u0].all()
+    assert 0 < model_ring_kept(model) < 1
+
+
+def test_score_part_is_score_crop_on_the_scaled_crop(parts, reference) -> None:
+    """Inspection and calibration share one scoring path."""
+    test = np.clip(reference.astype(np.float32) * 0.9, 0, 255).astype(np.uint8)
+    for m in prepare_parts(reference, make_regions(parts)):
+        sc = score_part(m, test)
+        z, _, _, c = score_crop(m, crop_scaled(test, m.region))
+        assert (sc.zncc, sc.core) == (z, c), m.name
+
+
+def test_production_seed_is_deterministic_per_part() -> None:
+    assert part_seed("UP", 0) == part_seed("UP", 0) != part_seed("U4", 0)
 
 
 def test_same_seed_same_result(parts, reference, cal) -> None:

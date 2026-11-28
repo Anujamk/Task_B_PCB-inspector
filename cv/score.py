@@ -25,8 +25,15 @@ The HSV histogram *score* (test box vs reference box) was dropped as a decision
 signal (DECISIONS #8); its colour correction and colour_distinct are parked in
 cv/parked/.
 
-Work is split into ``prepare_part`` (once per part, from the reference; reused
-by calibration) and ``score_part`` (per part, per test photo).
+Both checks run on the part's **scaled padded crop** (cv/regions.py): one
+``INTER_AREA`` resize per part and photo. Core-vs-ring is therefore measured on
+averaged pixels (UP: ~126 full-res px per scaled px); calibration jitters the
+same scaled crop, so calibration and inspection see the same kind of pixels.
+
+Work is split into ``prepare_part`` (once per part, from the reference: the
+template and the ring map; reused by calibration), ``score_crop`` (both checks
+on an already-scaled crop; calibration calls it on jittered copies) and
+``score_part`` (crop + scale + ``score_crop``, per part, per test photo).
 """
 
 from __future__ import annotations
@@ -37,7 +44,7 @@ import cv2
 import numpy as np
 
 from cv import config
-from cv.regions import Region, crop_window, match_to_box
+from cv.regions import Region, crop_scaled, match_to_box, window_of
 
 
 Rect = tuple[int, int, int, int]  # x0, y0, x1, y1 (x1/y1 exclusive), full-res px
@@ -49,7 +56,8 @@ class PartModel:
 
     region: Region
     template: np.ndarray  # grayscale template at the part's scale
-    exclude: tuple[Rect, ...] = ()  # other parts' boxes (grown), cut out of this part's ring
+    exclude: tuple[Rect, ...] = ()  # other parts' boxes (grown), full-res px, cut out of this part's ring
+    ring_map: np.ndarray | None = None  # scaled crop size, 1 = usable as ring (not another part)
 
     @property
     def name(self) -> str:
@@ -168,8 +176,9 @@ def core_rect(box: tuple[int, int, int, int], frac: float = config.CORE_FRAC) ->
     return x + (w - cw) // 2, y + (h - ch) // 2, cw, ch
 
 
-def core_vs_ring(image: np.ndarray, box: tuple[int, int, int, int], exclude: tuple[Rect, ...] = ()) -> float:
-    """Bhattacharyya distance between the box's core and the ring of board around it.
+def core_vs_ring_masked(image: np.ndarray, box: tuple[int, int, int, int], ring_rect: Rect,
+                        ring: np.ndarray) -> float:
+    """Bhattacharyya distance between the box's core and a given ring (rect + mask inside it).
 
     High (~0.8-1.0) when a part's body sits on the board; collapses when the
     footprint looks like the surrounding board. If the ring is cut away
@@ -177,22 +186,71 @@ def core_vs_ring(image: np.ndarray, box: tuple[int, int, int, int], exclude: tup
     flags such parts at calibration).
     """
     cx, cy, cw, ch = core_rect(box)
-    (x0, y0, x1, y1), mask = ring_with_exclusion(image.shape, box, exclude)
-    return bhattacharyya(hsv_histogram(image[cy:cy + ch, cx:cx + cw]), hsv_histogram(image[y0:y1, x0:x1], mask))
+    x0, y0, x1, y1 = ring_rect
+    return bhattacharyya(hsv_histogram(image[cy:cy + ch, cx:cx + cw]), hsv_histogram(image[y0:y1, x0:x1], ring))
+
+
+def core_vs_ring(image: np.ndarray, box: tuple[int, int, int, int], exclude: tuple[Rect, ...] = ()) -> float:
+    """Core-vs-ring on any image, ring built here (tests/tools; inspection uses ``score_crop``)."""
+    rect, mask = ring_with_exclusion(image.shape, box, exclude)
+    return core_vs_ring_masked(image, box, rect, mask)
+
+
+def build_ring_map(region: Region, exclude: tuple[Rect, ...]) -> np.ndarray:
+    """Per part, once: which scaled-crop pixels may be used as ring (1) or belong to another part (0).
+
+    The ring follows the ZNCC match, so its exact pixels change per photo; this
+    map makes each per-photo ring a slice plus zeroing the box. Excluded boxes are
+    rounded outwards, so a neighbour's edge never leaks into the ring.
+    """
+    cw, ch = region.crop_size
+    x0, y0 = region.crop[:2]
+    out = np.ones((ch, cw), np.uint8)
+    for ex0, ey0, ex1, ey1 in exclude:
+        u0, v0 = max(0, int(np.floor((ex0 - x0) * region.sx))), max(0, int(np.floor((ey0 - y0) * region.sy)))
+        u1, v1 = min(cw, int(np.ceil((ex1 - x0) * region.sx))), min(ch, int(np.ceil((ey1 - y0) * region.sy)))
+        if u0 < u1 and v0 < v1:
+            out[v0:v1, u0:u1] = 0
+    return out
+
+
+def ring_from_map(ring_map: np.ndarray, box: tuple[int, int, int, int], r: int) -> tuple[Rect, np.ndarray]:
+    """The ring of width ``r`` around ``box`` (scaled-crop px), cut from the part's ring map."""
+    ch, cw = ring_map.shape
+    x, y, w, h = box
+    x0, y0, x1, y1 = max(0, x - r), max(0, y - r), min(cw, x + w + r), min(ch, y + h + r)
+    mask = ring_map[y0:y1, x0:x1].copy()
+    mask[max(0, y - y0):y + h - y0, max(0, x - x0):x + w - x0] = 0
+    return (x0, y0, x1, y1), mask
+
+
+def expected_box(region: Region) -> tuple[int, int, int, int]:
+    """The part's box at its annotated position, in scaled-crop px."""
+    u, v = region.window_offset
+    tx, ty, tw, th = region.template_rect
+    return u + tx, v + ty, tw, th
+
+
+def model_ring_kept(model: PartModel) -> float:
+    """Share of the part's ring (at the annotated position) left after other parts are cut out."""
+    box, r = expected_box(model.region), model.region.ring_px
+    _, kept = ring_from_map(model.ring_map, box, r)
+    _, full = ring_from_map(np.ones_like(model.ring_map), box, r)
+    return float(kept.sum()) / max(1, int(full.sum()))
 
 
 # --- Prepare (reference, once) ------------------------------------------------------
 
 def prepare_part(reference: np.ndarray, region: Region, exclude: tuple[Rect, ...] = ()) -> PartModel:
-    """Precompute the grayscale template for one part.
+    """Precompute the grayscale template and the ring map for one part.
 
-    The template is cut from the *scaled* reference window, so the test window
+    The template is cut from the *scaled* reference crop, so the test window
     is compared at exactly the same scale and resampling.
     """
-    window = crop_window(reference, region)
+    window = window_of(crop_scaled(reference, region), region)
     tx, ty, tw, th = region.template_rect
     return PartModel(region=region, template=cv2.cvtColor(window[ty:ty + th, tx:tx + tw], cv2.COLOR_BGR2GRAY),
-                     exclude=exclude)
+                     exclude=exclude, ring_map=build_ring_map(region, exclude))
 
 
 def prepare_parts(reference: np.ndarray, regions: list[Region]) -> list[PartModel]:
@@ -224,18 +282,29 @@ def zncc_match(model: PartModel, window_gray: np.ndarray) -> tuple[float, tuple[
     return float(best), (mx, my), bool(at_edge)
 
 
+def score_crop(model: PartModel, scaled_crop: np.ndarray) -> tuple[float, tuple[int, int], bool, float]:
+    """Both checks on the part's scaled crop: ``(zncc, match position, at_edge, core)``.
+
+    Shared by inspection (``score_part``) and calibration (jittered crops), so
+    both measure exactly the same way. The matched box always lies inside the
+    window, hence inside the crop.
+    """
+    region = model.region
+    best, loc, at_edge = zncc_match(model, cv2.cvtColor(window_of(scaled_crop, region), cv2.COLOR_BGR2GRAY))
+    u, v = region.window_offset
+    _, _, tw, th = region.template_rect
+    box = (u + loc[0], v + loc[1], tw, th)
+    rect, ring = ring_from_map(model.ring_map, box, region.ring_px)
+    return best, loc, at_edge, core_vs_ring_masked(scaled_crop, box, rect, ring)
+
+
 def score_part(model: PartModel, aligned_test: np.ndarray) -> PartScore:
     """Searched ZNCC, then core-vs-ring at the match position, for one part.
 
     ``aligned_test`` must already be on the reference pixel grid (cv/align.py).
     """
-    window = crop_window(aligned_test, model.region)
-    best, loc, at_edge = zncc_match(model, cv2.cvtColor(window, cv2.COLOR_BGR2GRAY))
+    best, loc, at_edge, core = score_crop(model, crop_scaled(aligned_test, model.region))
     box, shift = match_to_box(model.region, loc)
-    ih, iw = aligned_test.shape[:2]
-    x, y, w, h = (int(round(v)) for v in box)
-    x, y = min(max(0, x), iw - w), min(max(0, y), ih - h)  # keep the matched box inside the image
-    core = core_vs_ring(aligned_test, (x, y, w, h), model.exclude)
     return PartScore(model.name, best, shift, box, at_edge, core)
 
 

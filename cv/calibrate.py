@@ -1,12 +1,13 @@
 """Per-part calibration: how each check behaves when the part IS present.
 
 Runs once per board, at annotation time, on the reference alone. For every
-part, N_JITTER jittered copies of its padded crop (shift, rotation, brightness,
-tint, blur, noise) are pasted into a copy of the reference and scored exactly
-like a test photo (cv/score.score_part). That gives, per check:
+part, the padded crop is scaled once by the part's s (cv/regions.py), then
+N_JITTER jittered copies of that small crop (shift, rotation, brightness, tint,
+blur, noise) are scored with the same code as a test photo
+(cv/score.score_crop). That gives, per check:
 
 - ``median``: the typical "present" score;
-- ``spread = median - min``: how far a present part's score can wobble.
+- ``spread``: the standard deviation, how far a present part's score wobbles.
 
 Inspection (step 2.6) turns a score into a **normalized drop**:
 
@@ -20,9 +21,12 @@ Why only "present" copies, no fake-missing ones: inpainted fakes were far too
 easy to detect (AI_COLLAB decision 5); the spread of present scores is the
 quantity a cut-off really depends on.
 
-Why median - min rather than a standard deviation: chosen in the normalized-
-drop experiment (results/normalized_drop_v2); with MAD the near-zero spreads
-of flat parts produced false alarms.
+Why the standard deviation (CP3, results/spread_experiment): the spread must
+be repeatable, or k would depend on the random draw. median - min rests on the
+single most extreme copy, so it moved most between calibration seeds; the std
+uses every copy and varied least (CV 0.02-0.08 over 8 seeds at 200 copies).
+Parts whose std is tiny (flat cores) are held up by SPREAD_FLOOR. ``min`` is
+still stored, for display and debugging.
 
 ``reliable`` flags parts where one of the checks cannot work: the core looks
 like the board, the template has little structure, the ring is mostly cut
@@ -40,8 +44,12 @@ import cv2
 import numpy as np
 
 from cv import config
-from cv.regions import PartsFile, make_regions
-from cv.score import PartModel, prepare_parts, ring_keep_fraction, ring_mask, score_part
+from cv.regions import PartsFile, Region, crop_scaled, make_regions
+from cv.score import PartModel, model_ring_kept, prepare_parts, score_crop
+
+# Bumped when the calibration *method* changes without any config value changing,
+# so is_current() rejects calibrations made the old way.
+PIPELINE = "scaled-crop"
 
 CHECKS = ("zncc", "core")
 
@@ -54,7 +62,7 @@ class CalibrationError(ValueError):
 class CheckStats:
     median: float
     min: float
-    spread: float  # median - min
+    spread: float  # standard deviation of the jittered copies' scores
 
 
 @dataclass(frozen=True)
@@ -77,6 +85,8 @@ class Calibration:
 def current_settings(seed: int = 0) -> dict:
     """Everything a calibration depends on; stored so a config change can be detected."""
     return {
+        "pipeline": PIPELINE,
+        "spread": "std",
         "n_jitter": config.N_JITTER,
         "seed": seed,
         "spread_floor": config.SPREAD_FLOOR,
@@ -105,39 +115,44 @@ def part_seed(name: str, seed: int) -> int:
     return zlib.crc32(name.encode("utf-8")) ^ seed
 
 
-def padded_rect(model: PartModel, shape: tuple[int, ...], margin: int = 10) -> tuple[int, int, int, int]:
-    """Search window + ring + margin: everything the part's checks look at."""
-    ih, iw = shape[:2]
-    wx0, wy0, wx1, wy1 = model.region.window
-    (rx0, ry0, rx1, ry1), _ = ring_mask(shape, model.region.part.box)
-    return (max(0, min(wx0, rx0) - margin), max(0, min(wy0, ry0) - margin),
-            min(iw, max(wx1, rx1) + margin), min(ih, max(wy1, ry1) + margin))
-
-
-def jitter_crop(crop: np.ndarray, rng: np.random.Generator, tolerance_px: int) -> np.ndarray:
-    """One "same part, new shot" copy of the crop: shift, rotation, brightness, tint, blur, noise.
+def jitter_crop(scaled_crop: np.ndarray, rng: np.random.Generator, region: Region) -> np.ndarray:
+    """One "same part, new shot" copy of the *scaled* crop: shift, rotation, brightness, tint, blur, noise.
 
     The whole crop moves (part and board together), like a camera wobble; the
     shift stays within JITTER_SHIFT_FRAC of the search tolerance.
+
+    Config values are in full-res terms and converted to scaled px, so the copy
+    looks like "jitter at full resolution, then scale" (checked in the step 2.5
+    equivalence run):
+    - shift x s (sub-pixel warpAffine); rotation, gain and tint need no change;
+    - blur sigma x s: a blur of sigma full-res px is sigma*s scaled px;
+    - noise std x s: INTER_AREA averages ~1/s^2 pixels, which divides
+      independent noise by 1/s.
+    Random draws come in the same order as the full-res version, so a seed
+    gives the same shift/rotation/gain/tint/blur per copy.
     """
-    h, w = crop.shape[:2]
-    dx, dy = rng.uniform(-1, 1, 2) * config.JITTER_SHIFT_FRAC * tolerance_px
+    h, w = scaled_crop.shape[:2]
+    s = float(np.sqrt(region.sx * region.sy))
+    dx, dy = rng.uniform(-1, 1, 2) * config.JITTER_SHIFT_FRAC * region.tolerance_px
     m = cv2.getRotationMatrix2D((w / 2, h / 2), rng.uniform(-1, 1) * config.JITTER_ROT_DEG, 1.0)
-    m[:, 2] += (dx, dy)
-    out = cv2.warpAffine(crop, m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT).astype(np.float32)
+    m[:, 2] += (dx * region.sx, dy * region.sy)
+    out = cv2.warpAffine(scaled_crop, m, (w, h), flags=cv2.INTER_LINEAR,
+                         borderMode=cv2.BORDER_REFLECT).astype(np.float32)
     out *= rng.uniform(1 - config.JITTER_BRIGHTNESS, 1 + config.JITTER_BRIGHTNESS)
-    out *= rng.uniform(1 - config.JITTER_TINT, 1 + config.JITTER_TINT, 3)
+    out *= rng.uniform(1 - config.JITTER_TINT, 1 + config.JITTER_TINT, 3).astype(np.float32)
     sigma = rng.uniform(0, config.JITTER_BLUR_MAX)
-    if sigma > 0.3:
-        out = cv2.GaussianBlur(out, (0, 0), sigma)
-    out += rng.normal(0, config.JITTER_NOISE, out.shape)
+    if sigma > 0.3:  # threshold on the full-res sigma, as before
+        out = cv2.GaussianBlur(out, (0, 0), sigma * s)
+    # float32 noise: half the memory traffic of float64, same per-part seed.
+    out += rng.standard_normal(out.shape, dtype=np.float32) * np.float32(config.JITTER_NOISE * s)
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
 def stats(values: list[float]) -> CheckStats:
     v = np.asarray(values, dtype=np.float64)
     med = float(np.median(v))
-    return CheckStats(median=med, min=float(v.min()), spread=med - float(v.min()))
+    # Sample std (ddof=1), as in tools/spread_experiment.py where k was chosen.
+    return CheckStats(median=med, min=float(v.min()), spread=float(np.std(v, ddof=1)))
 
 
 # --- Calibrate --------------------------------------------------------------------------
@@ -156,26 +171,22 @@ def part_warnings(zncc: CheckStats, core: CheckStats, ring_kept: float, too_smal
     return out
 
 
-def calibrate_part(reference: np.ndarray, canvas: np.ndarray, model: PartModel, seed: int) -> PartCalibration:
-    """Jitter one part N_JITTER times on ``canvas`` (a copy of the reference) and summarise.
-
-    ``canvas`` is restored before returning, so parts can share it.
-    """
+def jitter_scores(reference: np.ndarray, model: PartModel, seed: int,
+                  n: int = config.N_JITTER) -> tuple[np.ndarray, np.ndarray]:
+    """Raw ZNCC and core-vs-ring scores of ``n`` jittered copies of one part (present scores)."""
     rng = np.random.default_rng(part_seed(model.name, seed))
-    x0, y0, x1, y1 = padded_rect(model, reference.shape)
-    original = reference[y0:y1, x0:x1]
-    z, c = [], []
-    try:
-        for _ in range(config.N_JITTER):
-            canvas[y0:y1, x0:x1] = jitter_crop(original, rng, model.region.tolerance_px)
-            sc = score_part(model, canvas)
-            z.append(sc.zncc)
-            c.append(sc.core)
-    finally:
-        canvas[y0:y1, x0:x1] = original
+    crop = crop_scaled(reference, model.region)  # the one resize; every copy jitters the small crop
+    z, c = np.empty(n), np.empty(n)
+    for i in range(n):
+        z[i], _, _, c[i] = score_crop(model, jitter_crop(crop, rng, model.region))
+    return z, c
 
-    zs, cs = stats(z), stats(c)
-    kept = ring_keep_fraction(reference.shape, model.region.part.box, model.exclude)
+
+def calibrate_part(reference: np.ndarray, model: PartModel, seed: int) -> PartCalibration:
+    """Jitter one part N_JITTER times and summarise each check."""
+    z, c = jitter_scores(reference, model, seed)
+    zs, cs = stats(list(z)), stats(list(c))
+    kept = model_ring_kept(model)
     warnings = part_warnings(zs, cs, kept, model.region.too_small)
     return PartCalibration(model.name, zs, cs, kept, model.region.too_small, reliable=not warnings,
                            warnings=tuple(warnings))
@@ -184,8 +195,7 @@ def calibrate_part(reference: np.ndarray, canvas: np.ndarray, model: PartModel, 
 def calibrate(reference: np.ndarray, parts: PartsFile, seed: int = 0) -> Calibration:
     """Calibrate every part of a board from its reference image."""
     models = prepare_parts(reference, make_regions(parts))
-    canvas = reference.copy()
-    return Calibration(current_settings(seed), {m.name: calibrate_part(reference, canvas, m, seed) for m in models})
+    return Calibration(current_settings(seed), {m.name: calibrate_part(reference, m, seed) for m in models})
 
 
 def drop(score: float, s: CheckStats) -> float:

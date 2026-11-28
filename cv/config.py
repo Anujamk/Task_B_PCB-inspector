@@ -83,10 +83,15 @@ CORE_FRAC = 0.6
 RING_EXCLUDE_FRAC = 0.003
 
 # --- Calibration (cv/calibrate.py) -------------------------------------------------
-# Per part, N_JITTER jittered copies of the padded crop (pasted into the
-# reference) give each check's "present" median and spread (median - min).
-# Values from the normalized-drop run v2 (results/normalized_drop_v2).
-N_JITTER = 50
+# Per part, N_JITTER jittered copies of the scaled padded crop give each
+# check's "present" median and spread (standard deviation). Jitter ranges from
+# the normalized-drop run v2 (results/normalized_drop_v2).
+# 200 copies, spread = std: chosen at CP3 from results/spread_experiment. Over
+# 8 calibration seeds, std was the most repeatable spread (CV of a part's spread
+# 0.02-0.08 at 200 copies vs 0.03-0.14 for median - min, which rests on one
+# extreme copy). 200 vs 50 copies halves that variation; cost ~8 s per board
+# at dev size, ~16 s at 12 MP.
+N_JITTER = 200
 JITTER_SHIFT_FRAC = 0.4  # x search tolerance
 JITTER_ROT_DEG = 0.5
 JITTER_BRIGHTNESS = 0.15  # gain 1 +- this
@@ -95,7 +100,8 @@ JITTER_BLUR_MAX = 1.0  # Gaussian sigma, px (applied only above 0.3)
 JITTER_NOISE = 2.0  # Gaussian noise sigma, 0-255 levels
 
 # Floor on a check's spread, so a part whose jitter scores barely move does not
-# turn tiny noise into a huge drop. v2: hit by U4 and U2 core only.
+# turn tiny noise into a huge drop. With std it is used (all 8 seeds) by the
+# core of UP, U4, U2 and D3's ZNCC: for those, the floor sets the threshold.
 SPREAD_FLOOR = 0.01
 
 # reliable = both checks can work on this part: the core stands out from the
@@ -108,8 +114,10 @@ RING_MIN_KEEP = 0.30
 
 # --- Fusion (cv/inspect.py, step 2.6) -------------------------------------------------
 # drop = (median - score) / max(spread, SPREAD_FLOOR); MISSING if either check's
-# drop > DROP_K. Chosen at CP3 (v2 zero-error range on board #1: 1.12-2.78).
-DROP_K: float | None = None
+# drop > DROP_K. Chosen at CP3 from results/spread_experiment (std, 200 copies):
+# zero-error k on board #1 for all 8 seeds between 3.01 and 4.92 (continuous);
+# 3.8 sits inside with room on both sides.
+DROP_K = 3.8
 
 # --- EXPERIMENTAL (tools/normalized_drop.py only; nothing in the app reads these) ---
 # Candidate fusion rule "normalized drop, no decider": per part and check,
@@ -142,6 +150,12 @@ EXP_JITTER_NOISE = 2.0  # Gaussian noise sigma, 0-255 levels
 
 # k values reported. Run 1 used (2, 3, 4, 5, 6, 8).
 EXP_K_VALUES = (2.0, 2.2, 2.4, 2.6, 2.8, 3.0)
+
+# Spread experiment (tools/spread_experiment.py): spread methods compared over
+# several calibration seeds; zero-error k searched on a grid. Floor = SPREAD_FLOOR.
+EXP_SPREAD_SEEDS = 8
+EXP_SPREAD_COPIES = (50, 200)
+EXP_K_GRID = (1.0, 4.0, 0.1)  # first, last, step
 
 # Whole-image perturbation of the colour-matched missing images
 # (tools/make_colour_matched.py), standing in for "same camera, new shot".

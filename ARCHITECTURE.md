@@ -35,27 +35,28 @@ modify the user's annotation. Written by `cv/calibrate.py` (step 2.5).
 
 ```json
 {
-  "settings": {"n_jitter": 50, "seed": 0, "spread_floor": 0.01, "core_frac": 0.6,
+  "settings": {"pipeline": "scaled-crop", "spread": "std", "n_jitter": 200, "seed": 0,
+               "spread_floor": 0.01, "core_frac": 0.6,
                "ring_width_frac": 0.25, "ring_exclude_frac": 0.003,
                "target_short_side": 96, "search_tolerance_frac": 0.015,
                "jitter": {"shift_frac": 0.4, "rot_deg": 0.5, "brightness": 0.15,
                           "tint": 0.05, "blur_max": 1.0, "noise": 2.0}},
   "parts": {
-    "UP": {"zncc": {"median": 0.90, "min": 0.79, "spread": 0.106},
-           "core": {"median": 0.94, "min": 0.92, "spread": 0.021},
-           "ring_kept": 0.92, "too_small": false, "reliable": true, "warnings": []}
+    "UP": {"zncc": {"median": 0.926, "min": 0.814, "spread": 0.043},
+           "core": {"median": 0.916, "min": 0.892, "spread": 0.0074},
+           "ring_kept": 0.96, "too_small": false, "reliable": true, "warnings": []}
   }
 }
 ```
 
 | Field | Rule |
 |---|---|
-| `settings` | Everything the calibration depends on. If it differs from the current config, the board must be recalibrated (`is_current`). |
-| `parts.<name>.zncc` / `.core` | "Present" statistics of each check over the jittered copies: `median`, `min`, `spread = median − min`. |
-| `ring_kept` | Share of the part's ring left after other boxes are cut out. |
+| `settings` | Everything the calibration depends on. If it differs from the current config, the board must be recalibrated (`is_current`). `pipeline` names the calibration method (`scaled-crop`: the padded crop is scaled by s once, jittered and scored small), and `spread` names the spread statistic, so a change of method also forces recalibration even when no config number changed. |
+| `parts.<name>.zncc` / `.core` | "Present" statistics of each check over the jittered copies: `median`, `min`, `spread` = standard deviation (sample, ddof = 1). `min` is kept for display and debugging only. |
+| `ring_kept` | Share of the part's ring (at the annotated position, in the scaled crop) left after other boxes are cut out. |
 | `too_small`, `reliable`, `warnings` | Flags and the plain-language reasons shown in the UI. `reliable` = no warnings. |
 
-k is **not** stored here: it is a global config value (`DROP_K`) used at
+k is **not** stored here: it is a global config value (`DROP_K` = 3.8, CP3) used at
 inspection. Verdicts use normalized-drop fusion:
 `drop = (median − score) / max(spread, SPREAD_FLOOR)`, MISSING if either
 check's drop > k.

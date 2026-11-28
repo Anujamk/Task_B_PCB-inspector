@@ -10,15 +10,23 @@ Two regions per part, both defined in full-resolution reference pixels:
   clipped to the image. ZNCC slides the template inside it (cv/score.py), which
   absorbs camera drift; calibration jitter (cv/calibrate.py) moves within it too.
 
-Both are shrunk by the part's scale ``s = min(1, TARGET_SHORT_SIDE / short_side)``
-(target 96 px, see cv/config.py) with ``INTER_AREA``. The template is cut *out of the scaled reference window*
-rather than resized on its own, so template and window share exactly the same
-scale (resizing them separately would round to slightly different scales).
+- **crop**: the search window grown by the ring width (plus 2 scaled px), clipped
+  to the image: every pixel either check can look at, wherever the match lands.
 
-Coordinates use the edge convention: full-res ``X`` maps to scaled
-``u = (X - x0) * sx``, where ``(x0, y0)`` is the window's top-left and
-``sx, sy`` are the *actual* per-axis scales after rounding the window size
-(``scaled_size / full_size``), so round-trips are exact.
+The crop is shrunk **once** by the part's scale ``s = min(1, TARGET_SHORT_SIDE /
+short_side)`` (target 96 px, see cv/config.py) with ``INTER_AREA``. Everything
+then happens on that small crop: the ZNCC search (window slice), core-vs-ring
+(core and ring slices), and calibration's jitter. Scaling first is what makes
+calibration fast at 12 MP (UP's crop: 2.6 MP full-res, ~20 k px scaled), and
+reference, calibration and test photos all go through exactly the same
+resampling. The template is cut *out of the scaled reference crop* rather than
+resized on its own, so template and window share exactly the same scale.
+
+Coordinates use the edge convention: full-res ``X`` maps to scaled crop
+``(X - cx0) * sx``, where ``(cx0, cy0)`` is the crop's top-left and ``sx, sy``
+are the *actual* per-axis scales after rounding the crop size, so round-trips
+are exact. "Scaled-window coordinates" (``to_scaled``, ``template_rect``, match
+positions) are crop coordinates minus the window's offset inside the crop.
 """
 
 from __future__ import annotations
@@ -111,10 +119,14 @@ class Region:
     part: Part
     s: float  # nominal scale
     window: tuple[int, int, int, int]  # x0, y0, x1, y1 in full-res px (x1/y1 exclusive)
+    crop: tuple[int, int, int, int]  # padded crop x0, y0, x1, y1 in full-res px: window + ring
+    crop_size: tuple[int, int]  # (width, height) of the scaled crop
+    window_offset: tuple[int, int]  # (u, v) of the scaled window's top-left inside the scaled crop
     scaled_size: tuple[int, int]  # (width, height) of the scaled window
-    sx: float  # actual horizontal scale: scaled_width / full_width
+    sx: float  # actual horizontal scale: scaled crop width / full-res crop width
     sy: float  # actual vertical scale
     template_rect: tuple[int, int, int, int]  # tx, ty, tw, th inside the scaled window
+    ring_px: int  # ring width in scaled px
     tolerance_px: int  # search tolerance used, full-res px
     too_small: bool
 
@@ -124,7 +136,7 @@ class Region:
 
 
 def make_region(part: Part, image_size: tuple[int, int], target: int = config.TARGET_SHORT_SIDE) -> Region:
-    """Build the template + search window geometry for one part.
+    """Build the crop, search window and template geometry for one part.
 
     ``target`` is only overridden by tools/score_dump.py --timing, which compares
     target sizes; the app always uses the config value.
@@ -136,10 +148,22 @@ def make_region(part: Part, image_size: tuple[int, int], target: int = config.TA
 
     x0, y0 = max(0, x - pad), max(0, y - pad)
     x1, y1 = min(iw, x + w + pad), min(ih, y + h + pad)
-    sw, sh = max(1, round((x1 - x0) * s)), max(1, round((y1 - y0) * s))
-    sx, sy = sw / (x1 - x0), sh / (y1 - y0)
 
-    tx, ty = round((x - x0) * sx), round((y - y0) * sy)
+    # Crop = window + ring width + 2 scaled px of slack, so the ring around a match
+    # anywhere in the window stays inside the crop (or is clipped by the image only).
+    grow = max(1, round(config.RING_WIDTH_FRAC * min(w, h))) + int(np.ceil(2 / s))
+    cx0, cy0 = max(0, x0 - grow), max(0, y0 - grow)
+    cx1, cy1 = min(iw, x1 + grow), min(ih, y1 + grow)
+    cw, ch = max(1, round((cx1 - cx0) * s)), max(1, round((cy1 - cy0) * s))
+    sx, sy = cw / (cx1 - cx0), ch / (cy1 - cy0)
+
+    # Window inside the scaled crop.
+    wu0, wv0 = round((x0 - cx0) * sx), round((y0 - cy0) * sy)
+    wu1, wv1 = min(cw, round((x1 - cx0) * sx)), min(ch, round((y1 - cy0) * sy))
+    sw, sh = wu1 - wu0, wv1 - wv0
+
+    # Template, relative to the scaled window.
+    tx, ty = round((x - cx0) * sx) - wu0, round((y - cy0) * sy) - wv0
     tw, th = max(1, round(w * sx)), max(1, round(h * sy))
     tw, th = min(tw, sw - tx), min(th, sh - ty)  # rounding must not leave the window
 
@@ -147,10 +171,14 @@ def make_region(part: Part, image_size: tuple[int, int], target: int = config.TA
         part=part,
         s=s,
         window=(x0, y0, x1, y1),
+        crop=(cx0, cy0, cx1, cy1),
+        crop_size=(cw, ch),
+        window_offset=(wu0, wv0),
         scaled_size=(sw, sh),
         sx=sx,
         sy=sy,
         template_rect=(tx, ty, tw, th),
+        ring_px=max(1, round(config.RING_WIDTH_FRAC * min(tw, th))),
         tolerance_px=pad,
         too_small=min(w, h) < config.TOO_SMALL_PX,
     )
@@ -160,18 +188,33 @@ def make_regions(parts: PartsFile, target: int = config.TARGET_SHORT_SIDE) -> li
     return [make_region(p, parts.image_size, target) for p in parts.parts]
 
 
-def crop_window(image: np.ndarray, region: Region) -> np.ndarray:
-    """The part's search window from ``image`` (aligned to the reference grid), scaled by the part's s."""
-    x0, y0, x1, y1 = region.window
+def crop_scaled(image: np.ndarray, region: Region) -> np.ndarray:
+    """The part's padded crop from ``image`` (aligned to the reference grid), scaled by the part's s.
+
+    The one resize per part and photo; ZNCC and core-vs-ring both work on this.
+    """
+    x0, y0, x1, y1 = region.crop
     crop = image[y0:y1, x0:x1]
-    if region.scaled_size == (x1 - x0, y1 - y0):
+    if region.crop_size == (x1 - x0, y1 - y0):
         return crop.copy()
     # INTER_AREA: averages the full-res pixels under each scaled pixel (no aliasing).
-    return cv2.resize(crop, region.scaled_size, interpolation=cv2.INTER_AREA)
+    return cv2.resize(crop, region.crop_size, interpolation=cv2.INTER_AREA)
+
+
+def window_of(scaled_crop: np.ndarray, region: Region) -> np.ndarray:
+    """The scaled search window, sliced out of a scaled crop."""
+    u, v = region.window_offset
+    sw, sh = region.scaled_size
+    return scaled_crop[v:v + sh, u:u + sw]
+
+
+def crop_window(image: np.ndarray, region: Region) -> np.ndarray:
+    """The part's scaled search window from a full-res ``image``."""
+    return window_of(crop_scaled(image, region), region).copy()
 
 
 def crop_template(reference: np.ndarray, region: Region) -> np.ndarray:
-    """The part itself, cut from the scaled reference window (same scale as the window)."""
+    """The part itself, cut from the scaled reference crop (same scale as the window)."""
     tx, ty, tw, th = region.template_rect
     return crop_window(reference, region)[ty:ty + th, tx:tx + tw].copy()
 
@@ -179,15 +222,17 @@ def crop_template(reference: np.ndarray, region: Region) -> np.ndarray:
 def to_scaled(region: Region, points: np.ndarray) -> np.ndarray:
     """Full-res image points (N x 2, x/y) -> scaled-window coordinates."""
     pts = np.asarray(points, dtype=np.float64).reshape(-1, 2)
-    x0, y0 = region.window[:2]
-    return np.column_stack([(pts[:, 0] - x0) * region.sx, (pts[:, 1] - y0) * region.sy])
+    x0, y0 = region.crop[:2]
+    u, v = region.window_offset
+    return np.column_stack([(pts[:, 0] - x0) * region.sx - u, (pts[:, 1] - y0) * region.sy - v])
 
 
 def to_full(region: Region, points: np.ndarray) -> np.ndarray:
     """Scaled-window coordinates (N x 2) -> full-res image points."""
     pts = np.asarray(points, dtype=np.float64).reshape(-1, 2)
-    x0, y0 = region.window[:2]
-    return np.column_stack([pts[:, 0] / region.sx + x0, pts[:, 1] / region.sy + y0])
+    x0, y0 = region.crop[:2]
+    u, v = region.window_offset
+    return np.column_stack([(pts[:, 0] + u) / region.sx + x0, (pts[:, 1] + v) / region.sy + y0])
 
 
 def match_to_box(region: Region, match_xy: tuple[float, float]) -> tuple[tuple[float, float, float, float], tuple[float, float]]:
