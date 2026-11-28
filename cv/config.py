@@ -119,6 +119,36 @@ RING_MIN_KEEP = 0.30
 # 3.8 sits inside with room on both sides.
 DROP_K = 3.8
 
+# --- Photo quality caveats (cv/inspect.py) --------------------------------------------
+# All soft: they never change a verdict, they add a caveat (DECISIONS #10).
+# Limits set from 40 dev photos + synthetic bad photos (step 2.6 prototype).
+
+# HIGH: matches on the edge of their search window mean the camera moved more than
+# the tolerance. Fires when edge_count >= max(MIN_PARTS, ceil(MIN_FRAC * n_parts)):
+# both a count and a share, so one wandering missing part never fires it.
+# Dev photos: at most 1 edge match (a missing part); shift 35 px: 4 of 11.
+QUALITY_EDGE_MIN_PARTS = 2
+QUALITY_EDGE_MIN_FRAC = 0.3
+
+# Brightness and sharpness are measured on board pixels (outside every part box)
+# at this working long side, for reference and test alike, so 12 MP and dev
+# boards give comparable numbers.
+QUALITY_WORK_LONG_SIDE = 1024
+
+# WARNING: median board brightness, test / reference. Dev photos 0.80-1.12;
+# x0.6 = 0.60 and x1.4 = 1.40 cause false MISSING. Limits ~midway on a ratio scale.
+QUALITY_BRIGHTNESS_MIN = 0.70
+QUALITY_BRIGHTNESS_MAX = 1.25
+
+# WARNING: variance of the Laplacian of the brightness-normalised board, test /
+# reference. Dev photos (blur up to sigma 1 + noise) go down to ~0.19; blur sigma 3
+# = 0.01 (7 of 11 false MISSING). Blur sigma 1.5 = 0.08 passes, its verdicts were right.
+QUALITY_SHARPNESS_MIN = 0.05
+
+# WARNING: strictly more than this share of parts MISSING. Also fires on real
+# boards with many parts missing (tp_11: 5 of 6); the caveat says "if unexpected".
+QUALITY_MANY_MISSING_FRAC = 0.5
+
 # --- EXPERIMENTAL (tools/normalized_drop.py only; nothing in the app reads these) ---
 # Candidate fusion rule "normalized drop, no decider": per part and check,
 # drop = (jitter median - score) / max(spread, SPREAD_FLOOR); MISSING if any drop > k.

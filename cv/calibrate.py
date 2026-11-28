@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import json
 import zlib
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -56,6 +57,10 @@ CHECKS = ("zncc", "core")
 
 class CalibrationError(ValueError):
     """calibration.json is missing fields or malformed."""
+
+
+class StaleCalibrationError(CalibrationError):
+    """The calibration was made with other settings or other parts: recalibrate (no user action needed)."""
 
 
 @dataclass(frozen=True)
@@ -192,10 +197,20 @@ def calibrate_part(reference: np.ndarray, model: PartModel, seed: int) -> PartCa
                            warnings=tuple(warnings))
 
 
-def calibrate(reference: np.ndarray, parts: PartsFile, seed: int = 0) -> Calibration:
-    """Calibrate every part of a board from its reference image."""
+def calibrate(reference: np.ndarray, parts: PartsFile, seed: int = 0,
+              progress: Callable[[int, int], None] | None = None) -> Calibration:
+    """Calibrate every part of a board from its reference image.
+
+    ``progress(done, total)`` is called after each part, so the API can show
+    "recalibrating 4/11" (it takes ~8 s at dev size, ~16 s at 12 MP).
+    """
     models = prepare_parts(reference, make_regions(parts))
-    return Calibration(current_settings(seed), {m.name: calibrate_part(reference, m, seed) for m in models})
+    out = {}
+    for i, m in enumerate(models, 1):
+        out[m.name] = calibrate_part(reference, m, seed)
+        if progress is not None:
+            progress(i, len(models))
+    return Calibration(current_settings(seed), out)
 
 
 def drop(score: float, s: CheckStats) -> float:

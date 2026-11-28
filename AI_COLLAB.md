@@ -154,3 +154,27 @@ AI: Y1 at 1.4× brightness now gives a histogram distance of 0.33, above the old
 Me: The 0.25 limit on a histogram distance isn't what matters any more. The question is whether Y1 still reads as PRESENT.
 
 
+## DECISION 10:
+AI suggested: a photo-quality warning made of three signs (alignment warning, several parts matched at the edge of their search window, low median ZNCC across parts). Then a hard NOT_INSPECTED verdict when the camera had clearly moved.
+I decided: no NOT_INSPECTED, and no median-ZNCC check. Every photo gets OK or MISSING with every part's result. Photo-quality rules only add caveats with two severities. HIGH: camera moved (an edge rule needing both at least 2 parts and at least 30% of them), shown as an amber banner with muted boxes. WARNING: much darker or brighter, much blurrier, more than half the parts missing. A green OK only when there is no caveat at all.
+Why: a missed part is the expensive error, so no quality rule may throw away a MISSING. Median ZNCC is blind to darkness: a photo at ×0.4 brightness had median ZNCC 1.00 and 10 false MISSING. Sharpness is divided by the board's brightness, so a dark photo doesn't also read as blurry.
+Evidence: 40 dev photos plus synthetic bad photos, with 2, 3, 6 and 11 annotated parts.
+
+| case (11 parts) | edge | brightness | sharpness | verdict | caveats |
+|---|---|---|---|---|---|
+| 40 dev photos | 0–1 | 0.81–1.12 | 0.19–1.13 | all as labelled | none |
+| shift 35 px | 4 | 1.01 | 0.97 | MISSING 10/11 | camera moved (HIGH), many missing |
+| blur σ 3 | 0 | 1.03 | 0.01 | MISSING 7/11 | blurry, many missing |
+| ×0.6 brightness | 0 | 0.60 | 1.00 | MISSING 2/11 | too dark |
+| ×1.4 brightness | 0 | 1.40 | 0.72 | MISSING 1/11 | too bright |
+
+Limits: brightness 0.70–1.25, sharpness ≥ 0.05, each about midway (on a ratio scale) between the nearest good photo and the nearest bad one.
+
+
+## CHAT EXCERPT 10:
+AI: A very dark photo gives 10 false alarms and no warning: ZNCC ignores brightness, so it stays at 1.00, while core-vs-ring collapses.
+Me: Replace the median-ZNCC quality check. Edge rule as the only hard rule, brightness, sharpness and many-missing as soft caveats.
+AI: The 3° rotation is never NOT_INSPECTED under the AND rule; with few parts the edge rule loses power.
+Me: No NOT_INSPECTED verdict. Remove it entirely. Every photo gets OK or MISSING with the per-part results.
+
+

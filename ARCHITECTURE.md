@@ -61,6 +61,26 @@ inspection. Verdicts use normalized-drop fusion:
 `drop = (median − score) / max(spread, SPREAD_FLOOR)`, MISSING if either
 check's drop > k.
 
+### Inspect result (per photo, `cv/inspect.py` → API)
+
+Every photo gets a verdict `OK` or `MISSING` and every part's result; photo-quality
+problems never change a verdict, they add caveats (DECISIONS #10).
+
+| Field | Rule |
+|---|---|
+| `verdict` | `MISSING` if any part is MISSING, else `OK`. |
+| `missing` | Names of the MISSING parts. |
+| `display` | `ok_green` only for an OK with no caveat at all; `ok_amber` for an OK with any caveat; `missing` otherwise. |
+| `results_trustworthy` | `false` when any `high` caveat fired. |
+| `caveats[]` | `{code, severity, message}`; `severity` is `high` (`camera_moved`) or `warning` (`too_dark`, `too_bright`, `blurry`, `many_missing`, `stretched`, `unreliable_part`). `message` is plain English and says what to do. |
+| `checks` | `{edge_count, edge_threshold, brightness_ratio, sharpness_ratio}`: the numbers behind the caveats. |
+| `parts[]` | `name`, `verdict` (`PRESENT`/`MISSING`), `expected_box` and `matched_box` (`[x, y, w, h]` in **test-photo pixels**: the reference box through the inverse alignment transform), `offset` (matched − expected centre, test-photo px), `zncc`, `core`, `zncc_drop`, `core_drop`, `k`, `trigger` (`zncc`/`core`/`both`/null), `at_edge`, `reliable`, `warnings`. |
+
+UI rules:
+- Draw `expected_box` for a MISSING part (a missing part's match position means nothing) and `matched_box` for a PRESENT one.
+- On a `high` caveat (`results_trustworthy = false`): a prominent amber banner with the caveat message, boxes drawn muted or dashed, and **never a green OK**.
+- `warning` caveats are listed under the verdict; an OK with any caveat is amber, not green.
+
 ### `labels.json`: ground truth for dev boards only (never used by the app)
 
 ```json

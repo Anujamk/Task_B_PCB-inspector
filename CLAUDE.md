@@ -35,7 +35,7 @@ Take-home Task B for a Data Analytics / ML internship. Live demo on unseen data 
 - `POST /profiles` (reference upload) → profile id
 - `GET /profiles`, `GET /profiles/{id}`
 - `PUT /profiles/{id}/parts` (boxes + names) → runs calibration, returns per-part warnings
-- `POST /profiles/{id}/inspect` (≤3 photos) → per photo: overall verdict, alignment/quality status, per part: name, box, verdict, zncc, core-vs-ring, both drops, k (and which check triggered)
+- `POST /profiles/{id}/inspect` (≤3 photos) → per photo: overall verdict (OK/MISSING, never "not inspected"), display (ok_green/ok_amber/missing), results_trustworthy, caveats [{code, severity high|warning, message}], checks (edge count/threshold, brightness, sharpness ratios), alignment status, per part: name, expected_box + matched_box + offset (test-photo px), verdict, zncc, core-vs-ring, both drops, k (and which check triggered). Details: ARCHITECTURE.md "Inspect result".
 
 ## Code style
 - Type hints, small functions, docstrings explaining the *why* of CV choices (I must explain them in an interview).
