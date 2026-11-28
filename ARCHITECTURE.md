@@ -135,6 +135,10 @@ Errors (`{"detail": "..."}`, plain English):
 | 413 | file over 30 MB, image over 50 MP, more than 3 test photos |
 | 500 | calibration crashed (`Calibration failed: ...`; the profile's calibration state becomes `failed`) |
 
+A malformed body or form (e.g. a box with 3 numbers, no `photos` field) is also a 400 with a readable message (FastAPI's default would be a 422 with a technical list).
+
+`/docs` and `/redoc` are off by default: they load Swagger UI / ReDoc from a CDN, which breaks the offline rule. Set `PCB_DEV_DOCS=1` (development, with a network) to switch them on.
+
 Test photos are not stored or sent back: the UI shows the file the user picked
 (the browser applies EXIF rotation like `cv/io.py`) and scales boxes with the
 returned `image_size`.

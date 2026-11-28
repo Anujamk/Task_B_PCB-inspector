@@ -14,10 +14,12 @@ pool, so a 6-16 s calibration or an inspect does not block other requests
 
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -53,11 +55,26 @@ class ApiError(Exception):
 
 def read_upload(f: UploadFile) -> bytes:
     """Read at most MAX_UPLOAD_MB + 1 byte, so an oversized file is refused without loading it all."""
-    limit = config.MAX_UPLOAD_MB * 1024 * 1024
+    limit = int(config.MAX_UPLOAD_MB * 1024 * 1024)
     data = f.file.read(limit + 1)
     if len(data) > limit:
         raise UploadError(f"{f.filename or 'File'} is larger than {config.MAX_UPLOAD_MB} MB.", too_large=True)
     return data
+
+
+def validation_message(exc: RequestValidationError) -> str:
+    """First validation problem as plain text, e.g. 'parts[0].box: needs 4 whole numbers [x, y, w, h]'."""
+    errs = exc.errors()
+    if not errs:
+        return "Bad request."
+    e = errs[0]
+    loc = [str(x) for x in e.get("loc", ()) if x not in ("body", "query", "path")]
+    if loc and loc[0] in ("photos", "reference") and e.get("type") == "missing":
+        return "Upload at least one test photo." if loc[0] == "photos" else "Upload a reference photo."
+    if len(loc) >= 3 and loc[0] == "parts" and loc[2] == "box":
+        return f"parts[{loc[1]}].box: needs 4 whole numbers [x, y, w, h]."
+    where = "".join(f"[{x}]" if x.isdigit() else (f".{x}" if i else x) for i, x in enumerate(loc))
+    return f"{where}: {e.get('msg', 'invalid')}" if where else str(e.get("msg", "Bad request."))
 
 
 def create_app(profiles_root: Path = PROFILES_DIR) -> FastAPI:
@@ -69,7 +86,11 @@ def create_app(profiles_root: Path = PROFILES_DIR) -> FastAPI:
         yield
         manager.shutdown()
 
-    app = FastAPI(title="PCB Missing-Component Inspector", lifespan=lifespan)
+    # /docs and /redoc load Swagger UI / ReDoc from a CDN, which breaks the offline rule:
+    # off by default, on only for development with PCB_DEV_DOCS=1 (and a network).
+    dev_docs = os.environ.get("PCB_DEV_DOCS") == "1"
+    app = FastAPI(title="PCB Missing-Component Inspector", lifespan=lifespan,
+                  docs_url="/docs" if dev_docs else None, redoc_url="/redoc" if dev_docs else None)
     app.state.store, app.state.manager = store, manager
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -97,6 +118,11 @@ def create_app(profiles_root: Path = PROFILES_DIR) -> FastAPI:
     @app.exception_handler(ApiError)
     def api_error(_: Request, exc: ApiError) -> JSONResponse:
         return error(exc.status, str(exc))
+
+    @app.exception_handler(RequestValidationError)
+    def bad_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+        """Malformed body or form -> 400 with a readable message (FastAPI's default is a 422 JSON list)."""
+        return error(400, validation_message(exc))
 
     # --- Helpers -----------------------------------------------------------------------
 
