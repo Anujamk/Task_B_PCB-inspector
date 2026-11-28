@@ -31,13 +31,34 @@ No version field: the format is expected to stay stable. If it ever changes, a
 ### `calibration.json`: computed per-part cut-offs (written by calibration only)
 
 Kept in a separate file next to `parts.json`, so recalibrating can never
-modify the user's annotation. Exact layout defined in step 2.5; it will hold,
-per part name, for each check (ZNCC and core-vs-ring) the "present" median and
-spread (median − min) from the jittered copies, plus the `reliable` and
-`too_small` flags; and the settings it was made with (number of copies, seed,
-spread floor, k), so a config change can be detected. Verdicts use
-normalized-drop fusion: `drop = (median − score) / max(spread, floor)`,
-MISSING if either check's drop > k.
+modify the user's annotation. Written by `cv/calibrate.py` (step 2.5).
+
+```json
+{
+  "settings": {"n_jitter": 50, "seed": 0, "spread_floor": 0.01, "core_frac": 0.6,
+               "ring_width_frac": 0.25, "ring_exclude_frac": 0.003,
+               "target_short_side": 96, "search_tolerance_frac": 0.015,
+               "jitter": {"shift_frac": 0.4, "rot_deg": 0.5, "brightness": 0.15,
+                          "tint": 0.05, "blur_max": 1.0, "noise": 2.0}},
+  "parts": {
+    "UP": {"zncc": {"median": 0.90, "min": 0.79, "spread": 0.106},
+           "core": {"median": 0.94, "min": 0.92, "spread": 0.021},
+           "ring_kept": 0.92, "too_small": false, "reliable": true, "warnings": []}
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `settings` | Everything the calibration depends on. If it differs from the current config, the board must be recalibrated (`is_current`). |
+| `parts.<name>.zncc` / `.core` | "Present" statistics of each check over the jittered copies: `median`, `min`, `spread = median − min`. |
+| `ring_kept` | Share of the part's ring left after other boxes are cut out. |
+| `too_small`, `reliable`, `warnings` | Flags and the plain-language reasons shown in the UI. `reliable` = no warnings. |
+
+k is **not** stored here: it is a global config value (`DROP_K`) used at
+inspection. Verdicts use normalized-drop fusion:
+`drop = (median − score) / max(spread, SPREAD_FLOOR)`, MISSING if either
+check's drop > k.
 
 ### `labels.json`: ground truth for dev boards only (never used by the app)
 

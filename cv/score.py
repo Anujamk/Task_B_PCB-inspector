@@ -8,15 +8,22 @@
   position. Computed in **grayscale**: ZNCC judges shape/structure, colour is
   compared separately; grayscale is also ~3x faster.
 
-- **Colour comparison helpers** (``hsv_histogram``, ``bhattacharyya``,
-  ``ring_mask``), used by the core-vs-ring check (the box's core vs the ring of
-  board around it, in the same photo). Colourful pixels go into a hue x
-  saturation histogram; greyish pixels (hue is meaningless for them) go into
-  brightness bins, brightness relative to the region's median so exposure
-  changes cancel out.
+- **Core-vs-ring** at the match position: HSV histogram of the box's core
+  (middle CORE_FRAC) vs the ring of board just outside the box, in the *same*
+  photo, Bhattacharyya distance. "Pins locate, centre decides": ZNCC finds the
+  part (pins carry most of its structure), the core decides whether the body
+  is there. A present part's core differs from the board; a missing part's
+  footprint looks like board, so the distance collapses. Comparing within one
+  photo cancels lighting and white balance. Other annotated boxes are cut out
+  of the ring, so a missing neighbour cannot change it.
+
+  Histogram: colourful pixels go into a hue x saturation histogram; greyish
+  pixels (hue is meaningless for them) go into brightness bins, brightness
+  relative to the region's median so exposure changes cancel out.
 
 The HSV histogram *score* (test box vs reference box) was dropped as a decision
-signal; its colour correction and colour_distinct are parked in cv/parked/.
+signal (DECISIONS #8); its colour correction and colour_distinct are parked in
+cv/parked/.
 
 Work is split into ``prepare_part`` (once per part, from the reference; reused
 by calibration) and ``score_part`` (per part, per test photo).
@@ -33,12 +40,16 @@ from cv import config
 from cv.regions import Region, crop_window, match_to_box
 
 
+Rect = tuple[int, int, int, int]  # x0, y0, x1, y1 (x1/y1 exclusive), full-res px
+
+
 @dataclass(frozen=True)
 class PartModel:
     """Everything precomputed from the reference for one part."""
 
     region: Region
     template: np.ndarray  # grayscale template at the part's scale
+    exclude: tuple[Rect, ...] = ()  # other parts' boxes (grown), cut out of this part's ring
 
     @property
     def name(self) -> str:
@@ -52,6 +63,7 @@ class PartScore:
     shift: tuple[float, float]  # (dx, dy) of the best match, full-res px
     box: tuple[float, float, float, float]  # matched box, full-res px
     at_edge: bool  # best match on the border of the search range
+    core: float  # core-vs-ring Bhattacharyya distance at the match position, 0..1
 
 
 # --- Colour comparison helpers ------------------------------------------------------
@@ -117,9 +129,61 @@ def ring_mask(image_shape: tuple[int, ...], box: tuple[int, int, int, int],
     return (x0, y0, x1, y1), mask
 
 
+# --- Core-vs-ring ---------------------------------------------------------------------
+
+def exclusion_margin_px(image_shape: tuple[int, ...]) -> int:
+    """How far other boxes are grown before being cut out of a ring (scales with resolution)."""
+    return max(1, round(config.RING_EXCLUDE_FRAC * max(image_shape[:2])))
+
+
+def exclusion_rects(boxes: list[tuple[int, int, int, int]], own: int, margin: int) -> tuple[Rect, ...]:
+    """Every box except ``boxes[own]``, grown by ``margin`` px, as rects."""
+    return tuple((x - margin, y - margin, x + w + margin, y + h + margin)
+                 for i, (x, y, w, h) in enumerate(boxes) if i != own)
+
+
+def ring_with_exclusion(image_shape: tuple[int, ...], box: tuple[int, int, int, int],
+                        exclude: tuple[Rect, ...] = ()) -> tuple[Rect, np.ndarray]:
+    """The ring of ``ring_mask`` with the ``exclude`` rectangles cut out."""
+    (x0, y0, x1, y1), mask = ring_mask(image_shape, box)
+    for ex0, ey0, ex1, ey1 in exclude:
+        cx0, cy0, cx1, cy1 = max(x0, ex0), max(y0, ey0), min(x1, ex1), min(y1, ey1)
+        if cx0 < cx1 and cy0 < cy1:
+            mask[cy0 - y0:cy1 - y0, cx0 - x0:cx1 - x0] = 0
+    return (x0, y0, x1, y1), mask
+
+
+def ring_keep_fraction(image_shape: tuple[int, ...], box: tuple[int, int, int, int],
+                       exclude: tuple[Rect, ...]) -> float:
+    """Share of the ring's pixels left after the exclusions (1.0 = nothing cut)."""
+    _, full = ring_mask(image_shape, box)
+    _, kept = ring_with_exclusion(image_shape, box, exclude)
+    return float(kept.sum()) / max(1, int(full.sum()))
+
+
+def core_rect(box: tuple[int, int, int, int], frac: float = config.CORE_FRAC) -> tuple[int, int, int, int]:
+    """The middle ``frac`` (per side) of the box, as (x, y, w, h)."""
+    x, y, w, h = box
+    cw, ch = max(1, round(w * frac)), max(1, round(h * frac))
+    return x + (w - cw) // 2, y + (h - ch) // 2, cw, ch
+
+
+def core_vs_ring(image: np.ndarray, box: tuple[int, int, int, int], exclude: tuple[Rect, ...] = ()) -> float:
+    """Bhattacharyya distance between the box's core and the ring of board around it.
+
+    High (~0.8-1.0) when a part's body sits on the board; collapses when the
+    footprint looks like the surrounding board. If the ring is cut away
+    completely, the empty histogram gives 1.0 (cannot tell; ``reliable``
+    flags such parts at calibration).
+    """
+    cx, cy, cw, ch = core_rect(box)
+    (x0, y0, x1, y1), mask = ring_with_exclusion(image.shape, box, exclude)
+    return bhattacharyya(hsv_histogram(image[cy:cy + ch, cx:cx + cw]), hsv_histogram(image[y0:y1, x0:x1], mask))
+
+
 # --- Prepare (reference, once) ------------------------------------------------------
 
-def prepare_part(reference: np.ndarray, region: Region) -> PartModel:
+def prepare_part(reference: np.ndarray, region: Region, exclude: tuple[Rect, ...] = ()) -> PartModel:
     """Precompute the grayscale template for one part.
 
     The template is cut from the *scaled* reference window, so the test window
@@ -127,11 +191,15 @@ def prepare_part(reference: np.ndarray, region: Region) -> PartModel:
     """
     window = crop_window(reference, region)
     tx, ty, tw, th = region.template_rect
-    return PartModel(region=region, template=cv2.cvtColor(window[ty:ty + th, tx:tx + tw], cv2.COLOR_BGR2GRAY))
+    return PartModel(region=region, template=cv2.cvtColor(window[ty:ty + th, tx:tx + tw], cv2.COLOR_BGR2GRAY),
+                     exclude=exclude)
 
 
 def prepare_parts(reference: np.ndarray, regions: list[Region]) -> list[PartModel]:
-    return [prepare_part(reference, r) for r in regions]
+    """All parts of a board; each part's ring excludes the other parts' boxes."""
+    boxes = [r.part.box for r in regions]
+    margin = exclusion_margin_px(reference.shape)
+    return [prepare_part(reference, r, exclusion_rects(boxes, i, margin)) for i, r in enumerate(regions)]
 
 
 # --- Score (test photo, per part) ----------------------------------------------------
@@ -157,14 +225,18 @@ def zncc_match(model: PartModel, window_gray: np.ndarray) -> tuple[float, tuple[
 
 
 def score_part(model: PartModel, aligned_test: np.ndarray) -> PartScore:
-    """Searched ZNCC for one part.
+    """Searched ZNCC, then core-vs-ring at the match position, for one part.
 
     ``aligned_test`` must already be on the reference pixel grid (cv/align.py).
     """
     window = crop_window(aligned_test, model.region)
     best, loc, at_edge = zncc_match(model, cv2.cvtColor(window, cv2.COLOR_BGR2GRAY))
     box, shift = match_to_box(model.region, loc)
-    return PartScore(model.name, best, shift, box, at_edge)
+    ih, iw = aligned_test.shape[:2]
+    x, y, w, h = (int(round(v)) for v in box)
+    x, y = min(max(0, x), iw - w), min(max(0, y), ih - h)  # keep the matched box inside the image
+    core = core_vs_ring(aligned_test, (x, y, w, h), model.exclude)
+    return PartScore(model.name, best, shift, box, at_edge, core)
 
 
 def score_image(models: list[PartModel], aligned_test: np.ndarray) -> list[PartScore]:

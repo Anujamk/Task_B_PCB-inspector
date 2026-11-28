@@ -67,6 +67,50 @@ HIST_VAL_BINS = 8
 # (clipped to the image).
 RING_WIDTH_FRAC = 0.25
 
+# --- Core-vs-ring check (cv/score.py) -------------------------------------------------
+# "Pins locate, centre decides": at the ZNCC match position, the box's core is
+# compared with the ring of board around the box, in the same photo.
+
+# Core = middle fraction (per side) of the box. 60% leaves out the pin rows of
+# ICs (UP: 92% of its ZNCC structure is in the outer band) and the end caps of
+# passives, so the core is the body that disappears when a part is missing.
+CORE_FRAC = 0.6
+
+# Every OTHER annotated box, grown by this fraction of the image's long side, is
+# cut out of a part's ring, so a missing neighbour cannot change it (normalized-
+# drop run 1: U4's ring reached into Y1's box, present U4 drop 4.52; run v2 with
+# the cut: 0.74). 0.003 = 4 px at 1264 px, 12 px at 4000 px.
+RING_EXCLUDE_FRAC = 0.003
+
+# --- Calibration (cv/calibrate.py) -------------------------------------------------
+# Per part, N_JITTER jittered copies of the padded crop (pasted into the
+# reference) give each check's "present" median and spread (median - min).
+# Values from the normalized-drop run v2 (results/normalized_drop_v2).
+N_JITTER = 50
+JITTER_SHIFT_FRAC = 0.4  # x search tolerance
+JITTER_ROT_DEG = 0.5
+JITTER_BRIGHTNESS = 0.15  # gain 1 +- this
+JITTER_TINT = 0.05  # per-channel gain 1 +- this
+JITTER_BLUR_MAX = 1.0  # Gaussian sigma, px (applied only above 0.3)
+JITTER_NOISE = 2.0  # Gaussian noise sigma, 0-255 levels
+
+# Floor on a check's spread, so a part whose jitter scores barely move does not
+# turn tiny noise into a huge drop. v2: hit by U4 and U2 core only.
+SPREAD_FLOOR = 0.01
+
+# reliable = both checks can work on this part: the core stands out from the
+# board (core median), the template has structure (ZNCC median), enough of the
+# ring is left after neighbours are cut out, and the box is not too small.
+# Board #1: core medians 0.81-0.99, ZNCC medians 0.88-0.99, rings >= 92% kept.
+RELIABLE_CORE_MIN = 0.3
+RELIABLE_ZNCC_MIN = 0.8
+RING_MIN_KEEP = 0.30
+
+# --- Fusion (cv/inspect.py, step 2.6) -------------------------------------------------
+# drop = (median - score) / max(spread, SPREAD_FLOOR); MISSING if either check's
+# drop > DROP_K. Chosen at CP3 (v2 zero-error range on board #1: 1.12-2.78).
+DROP_K: float | None = None
+
 # --- EXPERIMENTAL (tools/normalized_drop.py only; nothing in the app reads these) ---
 # Candidate fusion rule "normalized drop, no decider": per part and check,
 # drop = (jitter median - score) / max(spread, SPREAD_FLOOR); MISSING if any drop > k.
