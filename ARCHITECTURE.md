@@ -5,6 +5,18 @@
 Agreed at checkpoint CP1. The same `parts.json` format is used by the dev
 boards (`data/dev/<board>/`) and by saved app profiles (`profiles/<id>/`).
 
+### Profile folder (`profiles/<id>/`)
+
+| File | Written by | Content |
+|---|---|---|
+| `reference.<jpg/png/webp>` | `POST /api/profiles` | the uploaded reference, byte for byte |
+| `display.jpg` | `POST /api/profiles` | downscaled upright copy for the browser (long side 1600) |
+| `meta.json` | `POST /api/profiles` | `id`, `name`, `created_at`, `reference` (file name), `image_size`, `display_size`, `display_scale` |
+| `parts.json` | `PUT /api/profiles/{id}/parts` | the annotation (below), saved only after its calibration succeeds |
+| `calibration.json` | calibration (PUT parts, or background recalibration) | below |
+
+Every file is written to a `.tmp` file first and swapped in with `os.replace`.
+
 ### `parts.json`: the annotation (written by the user, never by calibration)
 
 ```json
@@ -20,7 +32,7 @@ boards (`data/dev/<board>/`) and by saved app profiles (`profiles/<id>/`).
 
 | Field | Rule |
 |---|---|
-| `reference` | File name of the reference image in the same folder. Always `reference.jpg` in app profiles; kept anyway so dev boards and profiles share one format. |
+| `reference` | File name of the reference image in the same folder. In app profiles `reference.jpg`, `.png` or `.webp`: the uploaded bytes, unchanged (no re-compression; EXIF rotation is applied on every load). |
 | `image_size` | `[width, height]` of the reference as stored, after EXIF rotation is fixed. Used to check (or rescale) test photos. |
 | `parts[].name` | Required, unique within a board, case-sensitive, no surrounding spaces. |
 | `parts[].box` | Whole-number `[x, y, w, h]` in **full-resolution, upright** reference pixels. `x, y` = top-left corner measured from the image's top-left; `w` goes right, `h` goes down. `w > 0`, `h > 0`, box fully inside `image_size`. |
@@ -110,7 +122,7 @@ with a plain-English message: 400 bad input (e.g. a parts rule from "Data format
 | `GET /api/profiles` | | `list[ProfileSummary]` |
 | `GET /api/profiles/{id}` | | `Profile`, incl. `calibration` (`CalibrationReport`). Loading a profile whose calibration is out of date starts recalibration in the background: `state = "running"` with `progress`, then `notice = "Board recalibrated (settings changed)"`, shown once |
 | `PUT /api/profiles/{id}/parts` | `PartsIn` `{parts: [{name, box}]}`, boxes in full-res reference px | `CalibrationReport` (calibrates, then saves `parts.json` + `calibration.json`) |
-| `POST /api/profiles/{id}/inspect` | multipart: 1-3 `photos` | `InspectResponse` `{photos: [PhotoResultOut]}`, in upload order; waits if calibration is still running. Field rules: "Inspect result" above |
+| `POST /api/profiles/{id}/inspect` | multipart: 1-3 `photos` | `InspectResponse` `{photos: [PhotoResultOut], notice}`, in upload order (`notice`: the one-time recalibration message, if not yet shown); waits if calibration is still running. Field rules: "Inspect result" above |
 
 Test photos are not stored or sent back: the UI shows the file the user picked
 (the browser applies EXIF rotation like `cv/io.py`) and scales boxes with the

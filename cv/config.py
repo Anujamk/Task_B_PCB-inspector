@@ -119,6 +119,12 @@ RING_MIN_KEEP = 0.30
 # 3.8 sits inside with room on both sides.
 DROP_K = 3.8
 
+# --- API limits (app/storage.py, app endpoints) -----------------------------------------
+# Protect the server from huge or malformed uploads. A 12 MP phone photo is ~3-8 MB.
+MAX_PHOTOS = 3  # test photos per inspect request (the brief: "up to 3")
+MAX_UPLOAD_MB = 30  # per file, reference and test photos
+MAX_IMAGE_MP = 50  # decoded megapixels per image
+
 # --- Photo quality caveats (cv/inspect.py) --------------------------------------------
 # All soft: they never change a verdict, they add a caveat (DECISIONS #10).
 # Limits set from 40 dev photos + synthetic bad photos (step 2.6 prototype).

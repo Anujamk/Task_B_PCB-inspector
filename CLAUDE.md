@@ -28,7 +28,7 @@ Take-home Task B for a Data Analytics / ML internship. Live demo on unseen data 
 4. **Normalized-drop fusion** (no decider): per part and check, `drop = (jitter median − score) / max(std, spread floor)`; MISSING if either check's drop > k, else PRESENT. Either check can flag a part.
 5. Thresholds: per part, calibrated at annotation time from 200 jittered copies of the padded crop, scaled by s first (median + std spread per check; spread floor 0.01; deterministic per-part seed); one global k = 3.8, chosen at CP3 (spread experiment: zero errors on board #1 for all 8 seeds with k between 3.01 and 4.92); `reliable` (definition at step 2.5) and `too_small` flags; board-level quality warning.
 6. FastAPI + plain HTML/CSS/JS + Konva. No React/Node/build step.
-7. On-disk profiles (`profiles/<id>/reference.jpg`, `display.jpg`, `parts.json`, `calibration.json`). Formats in ARCHITECTURE.md "Data formats". Boxes in **full-res reference pixels**. Per-part scale `s = min(1, 96 / short_side)` (96 chosen over 48, AI_COLLAB decision 7), same `s` for reference/calibration/test crops, `INTER_AREA`. Search tolerance in full-res px × s. Fix EXIF rotation on load.
+7. On-disk profiles (`profiles/<id>/reference.<jpg|png|webp>` (uploaded bytes unchanged), `display.jpg`, `meta.json`, `parts.json`, `calibration.json`). Formats in ARCHITECTURE.md "Data formats". Boxes in **full-res reference pixels**. Per-part scale `s = min(1, 96 / short_side)` (96 chosen over 48, AI_COLLAB decision 7), same `s` for reference/calibration/test crops, `INTER_AREA`. Search tolerance in full-res px × s. Fix EXIF rotation on load.
 8. Packaging: venv + `run.bat`. No executable.
 
 ## API contract (change only with my approval)

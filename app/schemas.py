@@ -190,6 +190,7 @@ class InspectResponse(BaseModel):
     """Response of POST /api/profiles/{id}/inspect: one entry per photo, in upload order."""
 
     photos: list[PhotoResultOut]
+    notice: str | None = Field(None, description='one-time, e.g. "Board recalibrated (settings changed)"')
 
 
 def caveat_out(c: Caveat) -> CaveatOut:
