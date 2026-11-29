@@ -78,6 +78,29 @@
     test("foldScale clamps to image", g.foldScale({ x: 80, y: 10, width: 40, height: 20, scaleX: 1, scaleY: 1 }, 100, 100),
       { x: 80, y: 10, w: 20, h: 20 });
 
+    // Zoom (step 6): limits, cursor-centred zoom, pan limits
+    test("clampScale below fit -> fit", g.clampScale(0.1, 0.68), 0.68);
+    test("clampScale above max -> 8", g.clampScale(50, 0.68), 8);
+    test("clampScale in range unchanged", g.clampScale(2.5, 0.68), 2.5);
+    test("clampScale when fit > max keeps fit", g.clampScale(3, 12), 12);
+    const v0 = { scale: 0.68, offset: { x: 57.7, y: 16 } };
+    const at = { x: 400, y: 300 };
+    const before = g.toImage(at, v0);
+    const v1 = { scale: 2.0, offset: g.zoomOffset(at, v0, 2.0) };
+    const after = g.toImage(at, v1);
+    test("zoom keeps the image point under the cursor", near(before.x, after.x, 1e-9) && near(before.y, after.y, 1e-9), true);
+    test("clampPan: fit view untouched", g.clampPan({ x: 57.7, y: 16 }, 0.68, 1264, 848, 974, 608), { x: 57.7, y: 16 });
+    test("clampPan: can't push the photo past the middle", g.clampPan({ x: 900, y: -5000 }, 2, 1264, 848, 974, 608),
+      { x: 487, y: 304 - 848 * 2 });
+    // A box drawn zoomed in maps to the same image px as at fit
+    const fitV = g.fitView(1264, 848, 974, 608, 16);
+    const zoomV = { scale: 4, offset: g.zoomOffset({ x: 300, y: 300 }, fitV, 4) };
+    for (const [name, view] of [["fit", fitV], ["x4 zoom", zoomV]]) {
+      const a = g.toScreen({ x: 64, y: 186 }, view), b = g.toScreen({ x: 406, y: 534 }, view);
+      const ia = g.toImage(a, view), ib = g.toImage(b, view);
+      test(`same box at ${name}`, g.snapBox(g.normRect(ia.x, ia.y, ib.x, ib.y), 1264, 848), { x: 64, y: 186, w: 342, h: 348 });
+    }
+
     // API box format
     test("toApiBox / fromApiBox", g.toApiBox(g.fromApiBox([64, 186, 342, 348])), [64, 186, 342, 348]);
 

@@ -53,6 +53,31 @@ export function fitView(W, H, viewW, viewH, pad = 0) {
   return { scale, offset: { x: (viewW - W * scale) / 2, y: (viewH - H * scale) / 2 } };
 }
 
+/** Most zoomed-in view: 8 screen px per full-res image px (enough to place an edge on a pixel). */
+export const MAX_ZOOM = 8;
+
+/** Zoom limits: never smaller than the whole-photo view, never past MAX_ZOOM (or fit, if larger). */
+export function clampScale(scale, fitScale) {
+  return Math.min(Math.max(fitScale, MAX_ZOOM), Math.max(fitScale, scale));
+}
+
+/** Offset that keeps the image point under screen point `at` fixed when the scale changes. */
+export function zoomOffset(at, view, newScale) {
+  const p = toImage(at, view);
+  return { x: at.x - p.x * newScale, y: at.y - p.y * newScale };
+}
+
+/**
+ * Keep the photo from being panned away: it always reaches the middle of the panel
+ * on both axes (the whole-photo view, centred, always satisfies this).
+ */
+export function clampPan(offset, scale, W, H, viewW, viewH) {
+  return {
+    x: clamp(offset.x, viewW / 2 - W * scale, viewW / 2),
+    y: clamp(offset.y, viewH / 2 - H * scale, viewH / 2),
+  };
+}
+
 export function toScreen(p, view) {
   return { x: p.x * view.scale + view.offset.x, y: p.y * view.scale + view.offset.y };
 }

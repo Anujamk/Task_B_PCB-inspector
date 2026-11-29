@@ -350,6 +350,25 @@ button, input, select { font: inherit; color: inherit; }
 
 .canvas-host { position: absolute; inset: 0; touch-action: none; }
 
+.canvas-tools {
+  position: absolute;
+  top: var(--s3);
+  right: var(--s3);
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.canvas-tools .btn { box-shadow: var(--shadow-float); }
+
+.canvas-zoom {
+  padding: 0 var(--s2);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  color: var(--text-secondary);
+}
+
 .canvas-status {
   position: absolute;
   inset: 0;

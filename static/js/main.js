@@ -284,6 +284,14 @@ function renderAnnotate(body, b) {
       <div class="canvas-panel">
         <div class="canvas-host" aria-label="Reference photo. Drag on the photo to draw a box around a part."></div>
         <div class="canvas-status ui secondary">Loading photo…</div>
+        <div class="canvas-tools">
+          <span class="num canvas-zoom" id="canvas-zoom" title="Screen pixels per photo pixel"></span>
+          <button class="btn" id="canvas-fit" type="button" title="Show the whole photo">
+            <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="M2.75 6V2.75H6M10 2.75h3.25V6M13.25 10v3.25H10M6 13.25H2.75V10"/></svg>
+            Fit
+          </button>
+        </div>
       </div>
       <aside class="parts-panel card" aria-labelledby="parts-title">
         <div class="parts-panel__head">
@@ -293,7 +301,8 @@ function renderAnnotate(body, b) {
         <p class="ui secondary parts-panel__hint" id="parts-hint">Drag on the photo to draw a box around each part, then name it.</p>
         <ul class="parts-list" id="parts-list"></ul>
         <div class="save-area">
-          <p class="ui muted parts-panel__keys">Select a box to move or resize it. Delete removes it, Esc deselects.</p>
+          <p class="ui muted parts-panel__keys">Select a box to move or resize it. Delete removes it, Esc deselects.
+            Scroll to zoom; hold Space and drag to pan.</p>
           <div class="progress" id="save-progress" hidden>
             <div class="progress__track" role="progressbar" aria-label="Preparing board" aria-valuemin="0">
               <div class="progress__bar"></div>
@@ -331,7 +340,9 @@ function renderAnnotate(body, b) {
     },
     onSelect: (id) => panel.setSelected(id),
     onAdd: (id) => panel.focusName(id),
+    onView: (view) => { $("canvas-zoom").textContent = `${Math.round(view.scale * 100)}%`; },
   });
+  $("canvas-fit").addEventListener("click", () => annotator.fit());
   syncPanel(annotator.getBoxes());
   saveInfo = "";
   renderSaveArea();

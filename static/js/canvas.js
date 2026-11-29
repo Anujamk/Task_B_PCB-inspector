@@ -18,6 +18,7 @@ const LABEL_FONT = 14;      // UI size (DESIGN.md: 14 is the smallest)
 const LABEL_PAD = 4;
 const LABEL_MAX_W = 220;    // long names end in an ellipsis on the canvas
 const FIT_PAD = 16;         // screen px around the photo at fit
+const WHEEL_ZOOM = 0.0015;  // zoom factor per wheel delta px: one mouse notch (100) = x1.16
 
 export class Annotator {
   /**
@@ -86,6 +87,7 @@ export class Annotator {
 
     this.bindDrawing();
     this.bindKeys();
+    this.bindZoomPan();
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
     this.loadImage(opts.imageUrl);
@@ -109,26 +111,111 @@ export class Annotator {
     img.src = url;
   }
 
-  /** Whole-photo view (reused by step 6's "Fit" button). */
+  /** Whole-photo view (also the "Fit" button). */
   fit() {
-    this.applyView(g.fitView(this.W, this.H, this.stage.width(), this.stage.height(), FIT_PAD));
+    const view = g.fitView(this.W, this.H, this.stage.width(), this.stage.height(), FIT_PAD);
+    this.fitScale = view.scale;
+    this.applyView(view, { fit: true });
   }
 
-  applyView(view) {
-    this.view = view;
+  /**
+   * Apply a view (stage scale + offset). Zoom and pan only ever change this stage
+   * transform; boxes stay in image px, so saved coordinates don't depend on zoom.
+   */
+  applyView(view, { fit = false } = {}) {
+    const offset = g.clampPan(view.offset, view.scale, this.W, this.H, this.stage.width(), this.stage.height());
+    this.view = { scale: view.scale, offset };
+    this.isFit = fit;
     this.stage.scale({ x: view.scale, y: view.scale });
-    this.stage.position(view.offset);
-    for (const b of this.boxes.values()) this.placeLabel(b);
-    this.transformer.forceUpdate();
+    this.stage.position(offset);
+    for (const b of this.boxes.values()) this.placeLabel(b); // labels stay 1:1 on screen
+    this.transformer.forceUpdate();                           // handles are screen-size already
     this.stage.batchDraw();
+    this.opts.onView?.(this.view, fit);
   }
 
   resize() {
     const w = this.container.clientWidth, h = this.container.clientHeight;
     if (w === 0 || h === 0) return; // hidden tab
     if (w === this.stage.width() && h === this.stage.height()) return;
+    const wasFit = this.isFit;
+    const centre = g.toImage({ x: this.stage.width() / 2, y: this.stage.height() / 2 }, this.view);
     this.stage.size({ width: w, height: h });
-    this.fit();
+    if (wasFit || !this.image.image()) {
+      this.fit();
+    } else {
+      // Zoomed in: keep the zoom and the image point that was in the middle of the panel.
+      this.fitScale = g.fitView(this.W, this.H, w, h, FIT_PAD).scale;
+      this.applyView({ scale: this.view.scale, offset: { x: w / 2 - centre.x * this.view.scale, y: h / 2 - centre.y * this.view.scale } });
+    }
+  }
+
+  // --- Zoom and pan (step 6) -------------------------------------------------------------------------
+
+  /** Zoom by `factor` keeping the image point under screen point `at` fixed. */
+  zoomAt(at, factor) {
+    const scale = g.clampScale(this.view.scale * factor, this.fitScale);
+    if (scale === this.view.scale) return;
+    this.applyView({ scale, offset: g.zoomOffset(at, this.view, scale) });
+  }
+
+  bindZoomPan() {
+    // Wheel: zoom centred on the cursor. Non-passive so the page never scrolls
+    // while the wheel is over the canvas (Konva's own listener can't promise that).
+    this.onWheel = (e) => {
+      e.preventDefault();
+      if (!this.image.image()) return;
+      const rect = this.container.getBoundingClientRect();
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * rect.height : e.deltaY;
+      this.zoomAt({ x: e.clientX - rect.left, y: e.clientY - rect.top }, Math.exp(-dy * WHEEL_ZOOM));
+    };
+    this.container.addEventListener("wheel", this.onWheel, { passive: false });
+
+    // Hold Space and drag to pan. While Space is held the boxes stop listening, so a
+    // drag that starts on a box pans instead of moving the box.
+    this.spaceDown = false;
+    this.panning = null;
+    this.onSpace = (e) => {
+      if (e.code !== "Space") return;
+      if (e.type === "keyup" && this.spaceDown) { this.setSpace(false); return; } // always release
+      if (isTyping(e.target) || this.container.offsetParent === null) return;
+      if (e.target instanceof HTMLButtonElement || e.target.getAttribute?.("role") === "button") return; // Space presses buttons
+      e.preventDefault(); // no page scroll
+      const down = e.type === "keydown";
+      if (down === this.spaceDown) return; // key repeat
+      this.setSpace(down);
+    };
+    window.addEventListener("keydown", this.onSpace);
+    window.addEventListener("keyup", this.onSpace);
+    this.onBlur = () => this.setSpace(false); // Space released outside the window
+    window.addEventListener("blur", this.onBlur);
+  }
+
+  setSpace(down) {
+    this.spaceDown = down;
+    if (down) this.cancelDrawing();
+    this.boxLayer.listening(!down);
+    if (!down) this.panning = null;
+    this.container.style.cursor = down ? (this.panning ? "grabbing" : "grab") : (this.locked ? "default" : "crosshair");
+  }
+
+  startPan(e) {
+    this.panning = { x: e.evt.clientX, y: e.evt.clientY, offset: { ...this.view.offset } };
+    this.container.style.cursor = "grabbing";
+  }
+
+  movePan(e) {
+    if (!this.panning) return false;
+    const p = this.panning;
+    this.applyView({ scale: this.view.scale, offset: { x: p.offset.x + e.clientX - p.x, y: p.offset.y + e.clientY - p.y } });
+    return true;
+  }
+
+  endPan() {
+    if (!this.panning) return false;
+    this.panning = null;
+    this.container.style.cursor = this.spaceDown ? "grab" : "crosshair";
+    return true;
   }
 
   /** Pointer in image px (world coordinates), or null when the pointer is unknown. */
@@ -281,7 +368,9 @@ export class Annotator {
   bindDrawing() {
     this.container.style.cursor = "crosshair";
     this.stage.on("pointerdown", (e) => {
-      if (e.evt.button !== 0 || this.locked) return;
+      if (e.evt.button !== 0) return;
+      if (this.spaceDown) { this.startPan(e); return; } // panning works while locked too
+      if (this.locked) return;
       if (e.target !== this.stage && e.target !== this.image) return; // on a box or a handle
       const p = this.pointer();
       if (!p) return;
@@ -291,6 +380,7 @@ export class Annotator {
     });
     // Window-level move/up: the drag keeps working when the pointer leaves the canvas.
     this.onWinMove = (e) => {
+      if (this.movePan(e)) return;
       if (!this.drawing) return;
       this.stage.setPointersPositions(e);
       const p = g.clampPoint(this.pointer(), this.W, this.H);
@@ -299,6 +389,7 @@ export class Annotator {
       this.boxLayer.batchDraw();
     };
     this.onWinUp = (e) => {
+      if (this.endPan()) return;
       if (!this.drawing) return;
       this.stage.setPointersPositions(e);
       const p = g.clampPoint(this.pointer(), this.W, this.H);
@@ -357,6 +448,10 @@ export class Annotator {
     window.removeEventListener("pointermove", this.onWinMove);
     window.removeEventListener("pointerup", this.onWinUp);
     window.removeEventListener("keydown", this.onKey);
+    window.removeEventListener("keydown", this.onSpace);
+    window.removeEventListener("keyup", this.onSpace);
+    window.removeEventListener("blur", this.onBlur);
+    this.container.removeEventListener("wheel", this.onWheel);
     this.resizeObserver.disconnect();
     this.stage.destroy();
   }
