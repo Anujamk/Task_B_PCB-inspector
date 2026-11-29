@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>geometry.js tests</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body { font: 14px/20px ui-monospace, Consolas, monospace; margin: 24px; }
+    .pass { color: #107a37; } .fail { color: #c50000; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <!-- Dev-only unit tests for static/js/geometry.js (not linked from the app).
+       Open /static/dev/tests.html; window.testResults holds {passed, failed, lines}. -->
+  <h1 id="summary">Running…</h1>
+  <pre id="out"></pre>
+  <script type="module">
+    import * as g from "/static/js/geometry.js";
+
+    const lines = [];
+    let passed = 0, failed = 0;
+    const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    function test(name, actual, expected) {
+      const ok = eq(actual, expected);
+      ok ? passed++ : failed++;
+      lines.push(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : `\n      got      ${JSON.stringify(actual)}\n      expected ${JSON.stringify(expected)}`}`);
+    }
+    const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol;
+
+    // normRect: reverse drags
+    test("normRect forward", g.normRect(10, 20, 50, 80), { x: 10, y: 20, w: 40, h: 60 });
+    test("normRect reverse (up-left)", g.normRect(50, 80, 10, 20), { x: 10, y: 20, w: 40, h: 60 });
+    test("normRect mixed (up-right)", g.normRect(10, 80, 50, 20), { x: 10, y: 20, w: 40, h: 60 });
+
+    // snapBox: integers, inside image, >= 1 px, corners rounded
+    test("snapBox rounds corners", g.snapBox({ x: 10.4, y: 20.6, w: 30.2, h: 40.3 }, 100, 100), { x: 10, y: 21, w: 31, h: 40 });
+    test("snapBox clamps left/top overflow", g.snapBox({ x: -5, y: -3, w: 20, h: 20 }, 100, 100), { x: 0, y: 0, w: 15, h: 17 });
+    test("snapBox clamps right/bottom overflow", g.snapBox({ x: 90, y: 95, w: 20, h: 20 }, 100, 100), { x: 90, y: 95, w: 10, h: 5 });
+    test("snapBox minimum 1x1", g.snapBox({ x: 10.2, y: 10.2, w: 0.1, h: 0.1 }, 100, 100), { x: 10, y: 10, w: 1, h: 1 });
+    test("snapBox box fully outside right", g.snapBox({ x: 150, y: 10, w: 5, h: 5 }, 100, 100), { x: 99, y: 10, w: 1, h: 5 });
+    test("snapBox whole image", g.snapBox({ x: 0, y: 0, w: 1264, h: 848 }, 1264, 848), { x: 0, y: 0, w: 1264, h: 848 });
+
+    // keepInside: dragging moves, never resizes
+    test("keepInside past right/bottom", g.keepInside({ x: 95, y: 90, w: 20, h: 20 }, 100, 100), { x: 80, y: 80, w: 20, h: 20 });
+    test("keepInside past left/top", g.keepInside({ x: -4, y: -9, w: 20, h: 20 }, 100, 100), { x: 0, y: 0, w: 20, h: 20 });
+
+    // fitView: whole photo, centred, aspect kept
+    const wide = g.fitView(1264, 848, 1000, 600);
+    test("fitView height-limited scale", near(wide.scale, 600 / 848), true);
+    test("fitView centred horizontally", near(wide.offset.x, (1000 - 1264 * 600 / 848) / 2) && near(wide.offset.y, 0), true);
+    const tall = g.fitView(4240, 2832, 800, 900);
+    test("fitView width-limited scale", near(tall.scale, 800 / 4240), true);
+    const padded = g.fitView(1000, 500, 1000, 1000, 20);
+    test("fitView with padding", near(padded.scale, 0.96) && near(padded.offset.x, 20), true);
+
+    // toScreen / toImage round trip at several scales (display_scale never enters)
+    for (const view of [wide, tall, { scale: 3.7, offset: { x: -812.5, y: 40.25 } }]) {
+      const p = { x: 123.4, y: 567.8 };
+      const back = g.toImage(g.toScreen(p, view), view);
+      test(`round trip at scale ${view.scale.toFixed(3)}`, near(back.x, p.x, 1e-6) && near(back.y, p.y, 1e-6), true);
+    }
+    // Board #1 at 12 MP: a 342 x 348 box drawn on screen at fit maps back to full-res px
+    const v12 = g.fitView(4240, 2832, 1000, 668);
+    const a = g.toScreen({ x: 214.7, y: 624 }, v12), b = g.toScreen({ x: 214.7 + 1147.2, y: 624 + 1167.4 }, v12);
+    const ia = g.toImage(a, v12), ib = g.toImage(b, v12);
+    test("12 MP box survives screen round trip",
+      g.snapBox(g.normRect(ia.x, ia.y, ib.x, ib.y), 4240, 2832), { x: 215, y: 624, w: 1147, h: 1167 });
+
+    // isClick: tiny drags are clicks (on screen, so zoom matters)
+    test("isClick 3 screen px", g.isClick(3, 50, 1), true);
+    test("isClick 6 screen px", g.isClick(6, 6, 1), false);
+    test("isClick 20 image px at scale 0.2 = 4 screen px", g.isClick(20, 20, 0.2), true);
+    test("isClick 2 image px at scale 4 = 8 screen px", g.isClick(2, 2, 4), false);
+
+    // foldScale: Transformer scale -> width/height, then snapped
+    test("foldScale", g.foldScale({ x: 10, y: 10, width: 40, height: 20, scaleX: 1.5, scaleY: 0.5 }, 100, 100),
+      { x: 10, y: 10, w: 60, h: 10 });
+    test("foldScale clamps to image", g.foldScale({ x: 80, y: 10, width: 40, height: 20, scaleX: 1, scaleY: 1 }, 100, 100),
+      { x: 80, y: 10, w: 20, h: 20 });
+
+    // API box format
+    test("toApiBox / fromApiBox", g.toApiBox(g.fromApiBox([64, 186, 342, 348])), [64, 186, 342, 348]);
+
+    document.getElementById("out").innerHTML = lines
+      .map((l) => `<span class="${l.startsWith("PASS") ? "pass" : "fail"}">${l.replace(/</g, "&lt;")}</span>`).join("\n");
+    document.getElementById("summary").textContent = `${passed} passed, ${failed} failed`;
+    window.testResults = { passed, failed, lines };
+  </script>
+</body>
+</html>

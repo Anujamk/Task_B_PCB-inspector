@@ -261,7 +261,11 @@ button, input, select { font: inherit; color: inherit; }
   justify-content: space-between;
   gap: var(--s4);
   margin-bottom: var(--s5);
+  min-width: 0;
 }
+
+.screen-head p { margin: 0; white-space: nowrap; }
+.screen-head .page-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .card {
   background: var(--surface);
@@ -316,14 +320,45 @@ button, input, select { font: inherit; color: inherit; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* Temporary reference preview (replaced by the canvas in build step 3) */
-.preview {
-  display: block;
-  max-width: 100%;
-  max-height: calc(100vh - 220px);
-  margin: 0 auto;
-  object-fit: contain;
+/* --- Annotation: canvas takes the remaining width, parts panel fixed at 320px ---------------- */
+/* Height fills the window below the header (56), content padding (2 x 24) and the
+   screen heading (32 + 24), so the whole photo is visible without page scrolling. */
+.annotate {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: var(--s5);
+  height: calc(100vh - 56px - 2 * var(--s5) - 32px - var(--s5));
+  min-height: 360px;
 }
+
+.canvas-panel {
+  position: relative;
+  min-width: 0;
+  background: var(--surface-inset);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.canvas-host { position: absolute; inset: 0; touch-action: none; }
+
+.canvas-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.parts-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.parts-panel p { margin: 0; }
 
 /* --- Banners ------------------------------------------------------------------------------- */
 .banner {

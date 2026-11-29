@@ -3,6 +3,7 @@
 
 import * as api from "./api.js";
 import { createUploadZone } from "./upload.js";
+import { Annotator } from "./canvas.js";
 
 const state = {
   profiles: [],     // ProfileSummary[] for the dropdown
@@ -137,6 +138,7 @@ async function openBoard(id) {
   // Until the Inspect screen exists (step 4.2) every board opens on Set up.
   state.tab = "setup";
   setHashBoard(id);
+  setupKey = null; // rebuild the canvas even when re-opening the same board
   render();
 }
 
@@ -215,21 +217,26 @@ function renderUpload(body) {
   hint.className = "ui secondary upload-note";
   hint.textContent = "Take it from the same camera position you will use for the test photos. "
     + "Next you draw a box around each part and name it.";
-  body.append(field, zone.el, hint);
+  const card = document.createElement("div");
+  card.className = "card";
+  card.append(field, zone.el, hint);
+  body.append(card);
 }
 
 // --- Set up screen -------------------------------------------------------------------------------
 
-function renderSetup() {
+let annotator = null;  // Annotator for the open board
+let setupKey = null;   // which board the Set up body was built for ("new" = upload)
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+function renderSetupHead() {
   const title = $("setup-title");
   const sub = $("setup-sub");
-  const body = $("setup-body");
-  body.innerHTML = "";
   if (!state.board) {
     title.textContent = "Set up a board";
     title.removeAttribute("title");
     sub.textContent = "";
-    renderUpload(body);
     return;
   }
   const b = state.board;
@@ -239,13 +246,50 @@ function renderSetup() {
   const size = document.createElement("span");
   size.className = "num";
   size.textContent = `${b.image_size[0]} × ${b.image_size[1]} px`;
-  sub.append(size, ` · ${b.n_parts === 1 ? "1 part" : `${b.n_parts} parts`}`);
-  // Temporary preview until the Konva canvas (build step 3) replaces it.
-  const img = document.createElement("img");
-  img.className = "preview";
-  img.alt = `Reference photo of ${b.name}`;
-  img.src = b.display_url;
-  body.append(img);
+  const n = annotator ? annotator.boxes.size : b.n_parts;
+  sub.append(size, ` · ${plural(n, "box", "boxes")}${state.dirty ? " · unsaved changes" : ""}`);
+}
+
+function renderAnnotate(body, b) {
+  body.innerHTML = `
+    <div class="annotate">
+      <div class="canvas-panel">
+        <div class="canvas-host" aria-label="Reference photo. Drag on the photo to draw a box around a part."></div>
+        <div class="canvas-status ui secondary">Loading photo…</div>
+      </div>
+      <aside class="parts-panel card" aria-label="Parts">
+        <h2 class="section-title">Parts</h2>
+        <p class="ui secondary" id="parts-hint">Drag on the photo to draw a box around each part.</p>
+        <p class="ui muted">Select a box to move or resize it. Delete removes it, Esc deselects.</p>
+      </aside>
+    </div>`;
+  const status = body.querySelector(".canvas-status");
+  annotator = new Annotator(body.querySelector(".canvas-host"), {
+    imageUrl: b.display_url,
+    imageSize: b.image_size,
+    boxes: b.parts,
+    onReady: () => status.remove(),
+    onError: (msg) => { status.textContent = msg; showError(msg); },
+    onChange: () => {
+      state.dirty = true;
+      renderSetupHead();
+      renderTabs();
+    },
+  });
+}
+
+function renderSetup() {
+  const key = state.board ? state.board.id : "new";
+  if (key !== setupKey) {
+    annotator?.destroy();
+    annotator = null;
+    setupKey = key;
+    const body = $("setup-body");
+    body.innerHTML = "";
+    if (state.board) renderAnnotate(body, state.board);
+    else renderUpload(body);
+  }
+  renderSetupHead();
 }
 
 function render() {
@@ -263,6 +307,20 @@ window.addEventListener("beforeunload", (e) => {
   }
 });
 
+// Back/forward or an edited URL: open the board the hash names (asking first if boxes are unsaved).
+window.addEventListener("hashchange", () => {
+  const id = hashBoard();
+  const current = state.board ? state.board.id : null;
+  if (id === current) return;
+  if (!confirmDiscard()) {
+    setHashBoard(current);
+    return;
+  }
+  state.dirty = false; // already confirmed; don't ask again in newBoard()
+  if (id) openBoard(id);
+  else newBoard();
+});
+
 setupTabs();
 setupBoardControls();
 render();
@@ -271,5 +329,5 @@ refreshProfiles().then(() => {
   if (id) openBoard(id);
 });
 
-// Exposed for the next steps (upload, canvas) and for debugging in the console.
-export { state, render, refreshProfiles, openBoard };
+// Dev hook for the browser checks (tools drive the canvas through it); not used by the app.
+window.__pcb = { state, get annotator() { return annotator; } };

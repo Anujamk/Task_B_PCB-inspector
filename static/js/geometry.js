@@ -1,0 +1,84 @@
+// Pure coordinate maths for the annotation canvas (no DOM, no Konva), so it can be
+// unit-tested in static/dev/tests.html.
+//
+// Coordinate systems:
+// - image px: full-resolution, upright reference pixels (what the API stores).
+//   The Konva image node is laid out at the full-res size, so Konva "world"
+//   coordinates ARE image px; display.jpg is just stretched onto that node.
+//   display_scale (display_px = image_px * display_scale) is therefore never needed
+//   for box maths, and there is no rounding drift from it.
+// - screen px: CSS pixels inside the canvas. screen = image * view.scale + view.offset.
+
+/** Drags shorter than this on screen (either side) are clicks, not boxes. */
+export const MIN_DRAG_SCREEN_PX = 5;
+
+/** Rectangle from two corners in any order (a reverse drag gives positive w and h). */
+export function normRect(x0, y0, x1, y1) {
+  return { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) };
+}
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+/**
+ * Snap a box to whole image pixels, fully inside a W x H image, at least 1 x 1.
+ * Rounds the two corners (not x and w separately), so a box keeps its edges where
+ * they were drawn instead of growing or shrinking by rounding w.
+ */
+export function snapBox(box, W, H) {
+  let x0 = clamp(Math.round(box.x), 0, W - 1);
+  let y0 = clamp(Math.round(box.y), 0, H - 1);
+  let x1 = clamp(Math.round(box.x + box.w), 0, W);
+  let y1 = clamp(Math.round(box.y + box.h), 0, H);
+  if (x1 <= x0) x1 = x0 + 1;
+  if (y1 <= y0) y1 = y0 + 1;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/** Keep a box of fixed size inside the image by moving it (used while dragging). */
+export function keepInside(box, W, H) {
+  return { ...box, x: clamp(box.x, 0, Math.max(0, W - box.w)), y: clamp(box.y, 0, Math.max(0, H - box.h)) };
+}
+
+/** Clamp a point to the image. */
+export function clampPoint(p, W, H) {
+  return { x: clamp(p.x, 0, W), y: clamp(p.y, 0, H) };
+}
+
+/**
+ * Whole-photo view: the largest scale that shows the full W x H image inside a
+ * viewW x viewH panel with `pad` screen px around it, centred. Never crops or stretches.
+ */
+export function fitView(W, H, viewW, viewH, pad = 0) {
+  const scale = Math.max(1e-6, Math.min((viewW - 2 * pad) / W, (viewH - 2 * pad) / H));
+  return { scale, offset: { x: (viewW - W * scale) / 2, y: (viewH - H * scale) / 2 } };
+}
+
+export function toScreen(p, view) {
+  return { x: p.x * view.scale + view.offset.x, y: p.y * view.scale + view.offset.y };
+}
+
+export function toImage(p, view) {
+  return { x: (p.x - view.offset.x) / view.scale, y: (p.y - view.offset.y) / view.scale };
+}
+
+/** True when a drag of (w, h) image px is too small on screen to be a deliberate box. */
+export function isClick(w, h, scale) {
+  return w * scale < MIN_DRAG_SCREEN_PX || h * scale < MIN_DRAG_SCREEN_PX;
+}
+
+/**
+ * After a Konva Transformer resize the node has scaleX/scaleY != 1. Fold the scale
+ * into width and height (so strokes and later maths see a plain rectangle), then snap.
+ */
+export function foldScale(node, W, H) {
+  return snapBox({ x: node.x, y: node.y, w: node.width * node.scaleX, h: node.height * node.scaleY }, W, H);
+}
+
+/** Box as the API wants it: [x, y, w, h] whole numbers. */
+export function toApiBox(b) {
+  return [b.x, b.y, b.w, b.h];
+}
+
+export function fromApiBox([x, y, w, h]) {
+  return { x, y, w, h };
+}
