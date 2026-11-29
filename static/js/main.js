@@ -187,6 +187,9 @@ async function openBoard(id) {
     }
     return;
   }
+  // Opened through the address (Back/Forward, edited URL) after the list was loaded:
+  // the board may be newer than the list, so the dropdown couldn't show it.
+  if (!state.profiles.some((p) => p.id === id)) await refreshProfiles();
   state.loading = false;
   state.dirty = false;
   // A ready saved board opens on Inspect; anything else needs Set up first (DESIGN.md flow).
@@ -345,7 +348,7 @@ function renderAnnotate(body, b) {
       </div>
       <aside class="parts-panel card" aria-labelledby="parts-title">
         <div class="parts-panel__head">
-          <h2 class="section-title" id="parts-title">Parts</h2>
+          <h2 class="section-title" id="parts-title" tabindex="-1">Parts</h2>
           <span class="num muted" id="parts-count"></span>
         </div>
         <p class="ui secondary parts-panel__hint" id="parts-hint">Drag on the photo to draw a box around each part, then name it.</p>
@@ -373,6 +376,7 @@ function renderAnnotate(body, b) {
     onSelect: (id) => annotator.select(id),
     onRename: (id, name) => annotator.rename(id, name),
     onDelete: (id) => annotator.remove(id),
+    onEmptied: () => $("parts-title").focus(), // the hint under it says what to do next
   });
   annotator = new Annotator(body.querySelector(".canvas-host"), {
     imageUrl: b.display_url,

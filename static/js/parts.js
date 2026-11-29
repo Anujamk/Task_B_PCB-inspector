@@ -23,7 +23,8 @@ export function nameProblem(name, otherNames) {
 export class PartsPanel {
   /**
    * @param {HTMLElement} listEl  <ul> the rows go into
-   * @param {object} cb  onSelect(id), onRename(id, name), onDelete(id)
+   * @param {object} cb  onSelect(id), onRename(id, name), onDelete(id); optional onEmptied()
+   *                     to place focus when the last row was deleted from the keyboard
    */
   constructor(listEl, cb) {
     this.list = listEl;
@@ -35,14 +36,27 @@ export class PartsPanel {
   /** Add/remove rows to match `boxes` ([{id, name}] in canvas order); existing rows are kept as they are. */
   sync(boxes) {
     const ids = new Set(boxes.map((b) => b.id));
-    for (const [id, row] of this.rows) {
-      if (!ids.has(id)) { row.li.remove(); this.rows.delete(id); }
-    }
+    // If focus was inside a row that goes away (its delete button), keyboard users would
+    // be dropped to the top of the page: remember where it was to move focus on.
+    let focusAt = -1;
+    [...this.rows].forEach(([id, row], i) => {
+      if (ids.has(id)) return;
+      if (row.li.contains(document.activeElement)) focusAt = i;
+      row.li.remove();
+      this.rows.delete(id);
+    });
     for (const b of boxes) {
       if (!this.rows.has(b.id)) this.list.append(this.makeRow(b));
     }
     // Duplicates can appear or disappear when another row is renamed or deleted.
     for (const id of this.rows.keys()) this.showError(id);
+    if (focusAt >= 0) {
+      // The row that took its place (the next one), else the new last row, else the panel.
+      const rows = [...this.rows.values()];
+      const next = rows[Math.min(focusAt, rows.length - 1)];
+      if (next) next.del.focus();
+      else this.cb.onEmptied?.();
+    }
   }
 
   makeRow(b) {
