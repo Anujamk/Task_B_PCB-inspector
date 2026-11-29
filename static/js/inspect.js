@@ -20,14 +20,33 @@ function formatSize(bytes) {
   return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
+const ICON_ERROR = `<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+  <circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v4M8 10.75v.5"/></svg>`;
+
 /** Same file chosen twice (the browser gives no path, so name + size + date is the best key). */
 const sameFile = (a, b) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+
+/**
+ * The server refuses the first photo it can't use with a message that starts with that
+ * photo's file name ("x.jpg is 40 MB; …", "x.jpg: not an image …"). Returns the chosen
+ * photos it names (the longest matching name wins: "a.jpg" vs "a.jpg.png") and the
+ * reason with the name taken off, so the row can say it under the name.
+ */
+function rejectedPhotos(files, detail) {
+  const names = files.map((f) => f.name).filter((n) => n && detail.startsWith(n));
+  if (!names.length) return null;
+  const name = names.reduce((a, b) => (b.length > a.length ? b : a));
+  let reason = detail.slice(name.length).replace(/^:\s*/, "").trim();
+  reason = reason.startsWith("is ") ? `This photo ${reason}` : reason.charAt(0).toUpperCase() + reason.slice(1);
+  return { files: files.filter((f) => f.name === name), reason };
+}
 
 export class InspectScreen {
   /**
    * body: element the screen renders into; sub: the line under the page title.
    * hooks: setBusy(on) locks the rest of the app while a check runs;
-   * showError(message, action), showWarning(message), clearBanner().
+   * showError(message, action), showWarning(message), clearBanner();
+   * boardGone() closes a board that was deleted while open.
    */
   constructor(body, sub, hooks) {
     this.body = body;
@@ -35,6 +54,7 @@ export class InspectScreen {
     this.hooks = hooks;
     this.board = null;
     this.picked = [];     // File[] waiting to be checked
+    this.rejected = new Map(); // File -> why the server refused it (shown on its row)
     this.results = null;  // { boardId, files, photos } from the last check
     this.running = false;
     this.zone = null;
@@ -51,6 +71,7 @@ export class InspectScreen {
   /** Forget chosen photos and results (board changed or saved again). */
   reset() {
     this.picked = [];
+    this.rejected.clear();
     this.clearResults();
     this.show();
   }
@@ -117,7 +138,8 @@ export class InspectScreen {
   }
 
   remove(i) {
-    this.picked.splice(i, 1);
+    const [file] = this.picked.splice(i, 1);
+    this.rejected.delete(file);
     this.hooks.clearBanner();
     this.renderPicked();
     (this.body.querySelector(".photo-row__remove") || this.zone.el).focus();
@@ -135,6 +157,18 @@ export class InspectScreen {
       li.querySelector(".photo-row__name").textContent = file.name;
       li.querySelector(".photo-row__name").title = file.name;
       li.querySelector(".num").textContent = formatSize(file.size);
+      const problem = this.rejected.get(file);
+      if (problem) {
+        // Thicker red border + an error icon + the reason in words (not colour alone).
+        li.classList.add("photo-row--rejected");
+        const p = document.createElement("p");
+        p.className = "ui photo-row__problem";
+        p.id = `photo-problem-${i}`;
+        p.innerHTML = ICON_ERROR;
+        p.append(`Can't use this photo. ${problem}`);
+        li.append(p);
+        li.setAttribute("aria-describedby", p.id);
+      }
       const btn = li.querySelector("button");
       btn.setAttribute("aria-label", `Remove ${file.name}`);
       btn.title = "Remove";
@@ -150,12 +184,15 @@ export class InspectScreen {
       this.zone.setBusy(null);
       this.zone.setDisabled(n >= LIMITS.photos ? `${n} of ${LIMITS.photos} photos chosen. Remove one to change it.` : null);
     }
+    // Sending a refused photo again would be refused again: it has to go first.
+    const bad = this.picked.filter((f) => this.rejected.has(f)).length;
     const btn = this.body.querySelector("#check-btn");
-    btn.disabled = this.running || n === 0;
+    btn.disabled = this.running || n === 0 || bad > 0;
     btn.innerHTML = this.running ? `${SPINNER}Checking…` : n > 1 ? `Check ${n} photos` : "Check photos";
     btn.setAttribute("aria-busy", String(this.running));
     const reason = this.body.querySelector("#check-reason");
-    reason.textContent = this.running ? "" : n === 0 ? "Choose at least one photo." : "";
+    reason.textContent = this.running ? "" : n === 0 ? "Choose at least one photo."
+      : bad ? `Remove the photo marked above${bad > 1 ? "s" : ""} first.` : "";
     reason.hidden = !reason.textContent;
   }
 
@@ -163,6 +200,7 @@ export class InspectScreen {
 
   async run() {
     if (this.running || !this.board || this.picked.length === 0) return;
+    if (this.picked.some((f) => this.rejected.has(f))) return;
     const boardId = this.board.id;
     const files = [...this.picked];
     this.hooks.clearBanner();
@@ -176,15 +214,30 @@ export class InspectScreen {
       this.running = false;
       this.hooks.setBusy(false);
       if (this.board?.id !== boardId) return;
-      // The chosen photos stay; Retry sends exactly the same photos again.
+      if (api.isGone(err)) {
+        this.hooks.boardGone();
+        return;
+      }
+      // The chosen photos stay. Retry (same photos again) only when it can help.
+      const refused = err.status >= 400 && err.status < 500 ? rejectedPhotos(files, err.message) : null;
+      if (refused) for (const f of refused.files) this.rejected.set(f, refused.reason);
       this.renderPicked();
-      this.hooks.showError(`Couldn't check the photos. ${err.message}`, { label: "Retry", onClick: () => this.run() });
+      if (refused) {
+        // The reason is on the photo's row; the banner says which photo and what to do.
+        this.hooks.showError(`Couldn't check the photos: ${refused.files[0].name} can't be used. `
+          + "Remove it (the reason is under its name), then check again.");
+        this.body.querySelector(".photo-row--rejected .photo-row__remove")?.focus();
+      } else {
+        this.hooks.showError(`Couldn't check the photos. ${err.message}`,
+          api.canRetry(err) ? { label: "Retry", onClick: () => this.run() } : null);
+      }
       return;
     }
     this.running = false;
     this.hooks.setBusy(false);
     if (this.board?.id !== boardId) return; // board changed meanwhile: these results don't belong here
     this.picked = [];
+    this.rejected.clear();
     // The photo is shown from the user's own file (no second upload); the browser
     // applies EXIF rotation itself, like the server.
     this.results = { boardId, files, photos: res.photos, urls: files.map((f) => URL.createObjectURL(f)) };

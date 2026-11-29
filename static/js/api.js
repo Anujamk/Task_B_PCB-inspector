@@ -9,6 +9,16 @@ export class ApiError extends Error {
 }
 
 /**
+ * Would sending the same request again help? Only when the server couldn't be reached,
+ * didn't answer in time (status 0) or failed itself (5xx). A 4xx means the request
+ * itself was refused (bad photo, deleted board): repeating it gives the same answer.
+ */
+export const canRetry = (err) => err instanceof ApiError && (err.status === 0 || err.status >= 500);
+
+/** The board was deleted (its folder removed) while the app had it open. */
+export const isGone = (err) => err instanceof ApiError && err.status === 404;
+
+/**
  * How long to wait before giving up, in ms. A hung server would otherwise leave a
  * spinner running forever. Saving (calibration, ~6-16 s at 12 MP) and checking photos
  * get a generous limit; everything else is a quick read. Kept in an object so the

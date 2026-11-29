@@ -490,6 +490,26 @@ button, input, select { font: inherit; color: inherit; }
 .photo-row__name { flex: 1; min-width: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .photo-row__remove { border-color: transparent; border-radius: 0 var(--r-control) var(--r-control) 0; height: 38px; }
 
+/* A photo the server refused: 2px red border, and the reason in words under the name */
+.photo-row--rejected {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 40px;
+  border: 2px solid var(--missing);
+  padding-left: calc(var(--s3) - 1px);
+}
+.photo-row--rejected .photo-row__remove { height: 36px; }
+.photo-row__problem {
+  flex-basis: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0 var(--s3) var(--s2) 0;
+  color: var(--missing);
+}
+.photo-row__problem .icon { flex: none; margin-top: 2px; }
+
 .inspect-actions { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s4); }
 .inspect-actions p { margin: 0; }
 

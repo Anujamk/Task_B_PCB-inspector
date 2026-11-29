@@ -148,7 +148,8 @@ async function refreshProfiles(retry = refreshProfiles) {
     state.profiles = await api.listProfiles();
   } catch (err) {
     ok = false;
-    showError(`Couldn't load saved boards. ${err.message}`, { label: "Retry", onClick: () => retry() });
+    showError(`Couldn't load saved boards. ${err.message}`,
+      api.canRetry(err) ? { label: "Retry", onClick: () => retry() } : null);
   }
   renderBoardSelect();
   return ok;
@@ -164,6 +165,10 @@ async function openBoard(id) {
   try {
     state.board = await api.getProfile(id);
   } catch (err) {
+    if (api.isGone(err) && state.board?.id === id) { // re-opening the open board, now deleted
+      await boardGone();
+      return;
+    }
     if (hashBoard() === id) setHashBoard(null);
     if (state.loading) { // start-up: fall back to the empty Set up screen
       state.loading = false;
@@ -171,7 +176,13 @@ async function openBoard(id) {
     } else {
       renderBoardSelect();
     }
-    showError(`Couldn't open that board. ${err.message}`);
+    if (api.isGone(err)) {
+      await refreshProfiles(); // the list still had it: drop it from the dropdown
+      showError(`${GONE} Choose another board or create a new one.`);
+    } else {
+      showError(`Couldn't open that board. ${err.message}`,
+        api.canRetry(err) ? { label: "Retry", onClick: () => openBoard(id) } : null);
+    }
     return;
   }
   state.loading = false;
@@ -183,6 +194,26 @@ async function openBoard(id) {
   render();
   showCalibration(state.board.calibration);
   if (state.board.calibration_state === "running") watchCalibration(id);
+}
+
+const GONE = "This board no longer exists.";
+
+/**
+ * The open board's folder was deleted (only possible by hand, outside the app). Close it
+ * without asking about unsaved boxes (there is nothing left to save them to), go back to
+ * the empty Set up screen, and refresh the dropdown so the board disappears from it.
+ */
+async function boardGone() {
+  state.board = null;
+  state.dirty = false;
+  state.loading = false;
+  state.tab = "setup";
+  saving = false;
+  setHashBoard(null);
+  render(); // a new Set up body also ends the editing lock
+  setBusy(false);
+  await refreshProfiles();
+  showError(`${GONE} Choose another board or create a new one.`);
 }
 
 function newBoard() {
@@ -470,15 +501,25 @@ function showCalibration(report) {
   renderSaveArea();
 }
 
-/** Poll the profile while the server calibrates; calls onProgress(status) until stop() is called. */
-function pollProgress(pid, onProgress) {
+/**
+ * Poll the profile while the server calibrates; calls onProgress(profile) until stop() is
+ * called. onGone() (if given) runs once if the board turns out to be deleted.
+ */
+function pollProgress(pid, onProgress, onGone = null) {
   let stopped = false;
   const tick = async () => {
     if (stopped) return;
     try {
       const p = await api.getProfile(pid);
       if (!stopped && p.calibration) onProgress(p);
-    } catch { /* a missed poll is harmless; the next one or the PUT result decides */ }
+    } catch (err) {
+      // A missed poll is harmless; the next one or the PUT result decides.
+      if (onGone && api.isGone(err) && !stopped) {
+        stopped = true;
+        onGone();
+        return;
+      }
+    }
     if (!stopped) timer = setTimeout(tick, POLL_MS);
   };
   let timer = setTimeout(tick, POLL_MS);
@@ -506,9 +547,15 @@ async function saveBoard() {
   } catch (err) {
     stop();
     saving = false;
+    if (api.isGone(err)) {
+      await boardGone();
+      return;
+    }
     setBusy(false);
-    // Boxes stay as they are (still unsaved); Retry sends exactly the same request again.
-    showError(`Couldn't save the board. ${err.message}`, { label: "Retry", onClick: saveBoard });
+    // Boxes stay as they are (still unsaved). Retry sends the same request again, but only
+    // when the server was unreachable or failed itself: a refused box would be refused again.
+    showError(`Couldn't save the board. ${err.message}`,
+      api.canRetry(err) ? { label: "Retry", onClick: saveBoard } : null);
     return;
   }
   stop();
@@ -545,7 +592,7 @@ function watchCalibration(pid) {
     inspect.reset();
     render();
     showCalibration(p.calibration);
-  });
+  }, () => { if (state.board?.id === pid) boardGone(); }); // otherwise the lock would never end
 }
 
 function renderSetup() {
@@ -571,6 +618,7 @@ const inspect = new InspectScreen($("inspect-body"), $("inspect-sub"), {
   showError,
   showWarning,
   clearBanner,
+  boardGone: () => boardGone(),
 });
 
 function render() {
