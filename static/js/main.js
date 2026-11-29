@@ -5,6 +5,7 @@ import * as api from "./api.js";
 import { createUploadZone } from "./upload.js";
 import { Annotator } from "./canvas.js";
 import { PartsPanel } from "./parts.js";
+import { InspectScreen } from "./inspect.js";
 
 const state = {
   profiles: [],     // ProfileSummary[] for the dropdown
@@ -159,8 +160,8 @@ async function openBoard(id) {
     return;
   }
   state.dirty = false;
-  // Until the Inspect screen exists (step 4.2) every board opens on Set up.
-  state.tab = "setup";
+  // A ready saved board opens on Inspect; anything else needs Set up first (DESIGN.md flow).
+  state.tab = inspectLockReason() ? "setup" : "inspect";
   setHashBoard(id);
   setupKey = null; // rebuild the canvas even when re-opening the same board
   render();
@@ -500,9 +501,9 @@ async function saveBoard() {
     state.board = { ...state.board, n_parts: parts.length, calibration_state: report.status.state, parts };
   }
   setBusy(false);
+  inspect.reset(); // old results were made with the old calibration
   await refreshProfiles();
-  renderSetupHead();
-  renderTabs();
+  render();
   showCalibration(report);
   $("save-btn").focus();
 }
@@ -521,8 +522,8 @@ function watchCalibration(pid) {
     if (!state.board || state.board.id !== pid) return;
     state.board = p;
     setBusy(false);
-    renderSetupHead();
-    renderTabs();
+    inspect.reset();
+    render();
     showCalibration(p.calibration);
   });
 }
@@ -543,9 +544,19 @@ function renderSetup() {
   renderSetupHead();
 }
 
+// --- Inspect screen --------------------------------------------------------------------------------
+
+const inspect = new InspectScreen($("inspect-body"), $("inspect-sub"), {
+  setBusy,
+  showError,
+  showWarning,
+  clearBanner,
+});
+
 function render() {
   renderBoardSelect();
   renderSetup();
+  inspect.setBoard(state.board);
   renderTabs();
 }
 
@@ -581,4 +592,4 @@ refreshProfiles().then(() => {
 });
 
 // Dev hook for the browser checks (tools drive the canvas through it); not used by the app.
-window.__pcb = { state, get annotator() { return annotator; }, get panel() { return panel; } };
+window.__pcb = { state, inspect, get annotator() { return annotator; }, get panel() { return panel; } };

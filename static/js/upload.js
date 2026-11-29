@@ -27,11 +27,14 @@ export function checkFile(file) {
 }
 
 /**
- * Build an upload zone for a single photo.
- * onFile(file) is called with a file that passed the quick checks; onError(message)
- * for one that did not. Returns { el, setBusy(text | null) }.
+ * Build an upload zone.
+ * Single mode: onFile(file) gets a file that passed the quick checks.
+ * Multiple mode (test photos): onFiles(files) gets every file that passed; the caller
+ * decides how many fit. onError(message) explains any file that did not pass.
+ * Returns { el, setBusy(text | null), setDisabled(text | null) }.
  */
-export function createUploadZone({ title, onFile, onError }) {
+export function createUploadZone({ title, onFile, onFiles, onError, multiple = false }) {
+  const idleHint = multiple ? "Drop photos here, or click to choose them" : "Drop a photo here, or click to choose one";
   const el = document.createElement("div");
   el.className = "upload";
   el.tabIndex = 0;
@@ -39,30 +42,47 @@ export function createUploadZone({ title, onFile, onError }) {
   el.innerHTML = `
     <span class="upload__icon">${ICON_UPLOAD}</span>
     <span class="upload__title"></span>
-    <span class="upload__hint ui secondary">Drop a photo here, or click to choose one</span>
-    <span class="upload__limits ui muted">JPG, PNG or WebP · up to ${LIMITS.mb} MB · up to ${LIMITS.mp} MP</span>
-    <input type="file" accept="${ACCEPT}" hidden>`;
+    <span class="upload__hint ui secondary"></span>
+    <span class="upload__limits ui muted">JPG, PNG or WebP · up to ${LIMITS.mb} MB · up to ${LIMITS.mp} MP${
+      multiple ? ` · up to ${LIMITS.photos} photos` : ""}</span>
+    <input type="file" accept="${ACCEPT}" ${multiple ? "multiple" : ""} hidden>`;
   el.querySelector(".upload__title").textContent = title;
-  el.setAttribute("aria-label", `${title}. Drop a photo or press Enter to choose one. JPG, PNG or WebP, up to ${LIMITS.mb} MB.`);
+  el.querySelector(".upload__hint").textContent = idleHint;
+  el.setAttribute("aria-label", multiple
+    ? `${title}. Drop photos or press Enter to choose them. JPG, PNG or WebP, up to ${LIMITS.mb} MB each, up to ${LIMITS.photos} photos.`
+    : `${title}. Drop a photo or press Enter to choose one. JPG, PNG or WebP, up to ${LIMITS.mb} MB.`);
   const input = el.querySelector("input");
-  let busy = false;
+  let busy = false;      // working: spinner, ignores input
+  let disabled = false;  // e.g. already 3 photos chosen: ignores input, no spinner
 
   function take(files) {
-    if (busy || !files || files.length === 0) return;
-    if (files.length > 1) {
-      onError("Drop one photo of the good board, not several.");
+    if (busy || disabled || !files || files.length === 0) return;
+    if (!multiple) {
+      if (files.length > 1) {
+        onError("Drop one photo of the good board, not several.");
+        return;
+      }
+      const problem = checkFile(files[0]);
+      if (problem) onError(problem);
+      else onFile(files[0]);
       return;
     }
-    const problem = checkFile(files[0]);
-    if (problem) onError(problem);
-    else onFile(files[0]);
+    const good = [];
+    const problems = [];
+    for (const f of files) {
+      const problem = checkFile(f);
+      if (problem) problems.push(problem);
+      else good.push(f);
+    }
+    if (good.length) onFiles(good);
+    if (problems.length) onError(problems.join("\n"));
   }
 
-  el.addEventListener("click", () => { if (!busy) input.click(); });
+  el.addEventListener("click", () => { if (!busy && !disabled) input.click(); });
   el.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      if (!busy) input.click();
+      if (!busy && !disabled) input.click();
     }
   });
   input.addEventListener("change", () => {
@@ -75,11 +95,11 @@ export function createUploadZone({ title, onFile, onError }) {
   let depth = 0;
   el.addEventListener("dragenter", (e) => {
     e.preventDefault();
-    if (!busy && ++depth === 1) el.classList.add("is-over");
+    if (!busy && !disabled && ++depth === 1) el.classList.add("is-over");
   });
   el.addEventListener("dragover", (e) => {
     e.preventDefault();
-    e.dataTransfer.dropEffect = busy ? "none" : "copy";
+    e.dataTransfer.dropEffect = busy || disabled ? "none" : "copy";
   });
   el.addEventListener("dragleave", () => {
     if (--depth <= 0) { depth = 0; el.classList.remove("is-over"); }
@@ -95,12 +115,24 @@ export function createUploadZone({ title, onFile, onError }) {
     busy = Boolean(text);
     el.classList.toggle("is-busy", busy);
     el.setAttribute("aria-busy", String(busy));
-    el.setAttribute("aria-disabled", String(busy));
     el.querySelector(".upload__icon").innerHTML = busy ? SPINNER : ICON_UPLOAD;
-    el.querySelector(".upload__hint").textContent = busy ? text : "Drop a photo here, or click to choose one";
+    refresh(text);
   }
 
-  return { el, setBusy };
+  /** Stop taking files without a spinner; `text` says why ("3 of 3 photos chosen…"). */
+  function setDisabled(text) {
+    disabled = Boolean(text);
+    el.classList.toggle("is-disabled", disabled);
+    refresh(text);
+  }
+
+  function refresh(text) {
+    el.setAttribute("aria-disabled", String(busy || disabled));
+    el.tabIndex = busy || disabled ? -1 : 0;
+    el.querySelector(".upload__hint").textContent = text || idleHint;
+  }
+
+  return { el, setBusy, setDisabled };
 }
 
 // A photo dropped next to the zone would make the browser navigate away to the

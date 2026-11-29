@@ -43,3 +43,10 @@ export function createProfile(file, name) {
 }
 
 export const putParts = (id, parts) => request("PUT", `/api/profiles/${encodeURIComponent(id)}/parts`, { parts });
+
+/** 1-3 test photos, in this order; the response has one result per photo in the same order. */
+export function inspect(id, files) {
+  const form = new FormData();
+  for (const file of files) form.append("photos", file, file.name);
+  return request("POST", `/api/profiles/${encodeURIComponent(id)}/inspect`, form);
+}

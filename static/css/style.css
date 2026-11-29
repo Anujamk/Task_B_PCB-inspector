@@ -319,6 +319,8 @@ button, input, select { font: inherit; color: inherit; }
 .upload:hover, .upload.is-over { background: var(--surface-inset); }
 .upload.is-over { border-color: var(--blue); }
 .upload.is-busy { cursor: progress; }
+.upload.is-disabled { cursor: not-allowed; background: var(--surface-inset); }
+.upload.is-disabled .upload__icon, .upload.is-disabled .upload__title { opacity: 0.4; }
 
 .upload__icon { display: flex; color: var(--text-secondary); margin-bottom: var(--s1); }
 .upload__title { font-size: 16px; line-height: 24px; font-weight: 500; }
@@ -456,6 +458,48 @@ button, input, select { font: inherit; color: inherit; }
 .progress { display: flex; flex-direction: column; gap: var(--s2); }
 .progress__track { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
 .progress__bar { height: 100%; width: 0; background: var(--primary); transition: width 180ms ease-out; }
+
+/* --- Inspect: photo picker ----------------------------------------------------------------- */
+.photo-list { list-style: none; margin: var(--s4) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+
+/* 40px row like a parts row: icon, file name (ellipsis), size, remove */
+.photo-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 40px;
+  padding-left: var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  color: var(--text-secondary);
+}
+
+.photo-row__name { flex: 1; min-width: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.photo-row__remove { border-color: transparent; border-radius: 0 var(--r-control) var(--r-control) 0; height: 38px; }
+
+.inspect-actions { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s4); }
+.inspect-actions p { margin: 0; }
+
+/* --- Inspect: results (up to 3 equal columns) ------------------------------------------------- */
+.results-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  margin-bottom: var(--s4);
+}
+
+.results-head p { margin: 0; }
+
+.results {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s5);
+  align-items: start;
+}
+
+.result-text dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: var(--s1) var(--s3); }
+.result-text dd { margin: 0; overflow-wrap: anywhere; }
 
 .banner__action { margin: -10px 0; } /* 40px button centred on the 20px text line */
 
