@@ -283,6 +283,19 @@ button, input, select { font: inherit; color: inherit; }
   padding: var(--s4);
 }
 
+/* Start-up loading: centred spinner and one line */
+.loading-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  color: var(--text-secondary);
+}
+
+.loading-screen p { margin: 0; }
+
 /* Empty state: one sentence and one primary button */
 .empty {
   display: flex;

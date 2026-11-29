@@ -51,7 +51,15 @@
   <main class="content">
     <div id="banner-slot" aria-live="polite"></div>
 
-    <section id="screen-setup" role="tabpanel" aria-labelledby="tab-setup">
+    <!-- Shown until the saved boards (and the board named in the address) have loaded,
+         so the upload screen never flashes up before a saved board appears. -->
+    <section id="screen-loading" class="loading-screen" aria-busy="true">
+      <svg class="icon-20 spinner" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M10 2.5a7.5 7.5 0 1 1-7.5 7.5" stroke-linecap="round"/></svg>
+      <p class="ui secondary" id="loading-text">Loading saved boards…</p>
+    </section>
+
+    <section id="screen-setup" role="tabpanel" aria-labelledby="tab-setup" hidden>
       <div class="screen-head">
         <h1 class="page-title" id="setup-title">Set up a board</h1>
         <p class="ui secondary" id="setup-sub"></p>

@@ -12,6 +12,7 @@ const state = {
   board: null,      // Profile currently open, or null for "new board"
   dirty: false,     // unsaved box changes (set by the annotation screen)
   tab: "setup",
+  loading: true,    // start-up: saved boards (and the board in the address) not loaded yet
 };
 
 const $ = (id) => document.getElementById(id);
@@ -86,8 +87,9 @@ function renderTabs() {
     const active = tab.dataset.tab === state.tab;
     tab.setAttribute("aria-selected", String(active));
     tab.tabIndex = active ? 0 : -1;
-    $(tab.getAttribute("aria-controls")).hidden = !active;
+    $(tab.getAttribute("aria-controls")).hidden = !active || state.loading;
   }
+  $("screen-loading").hidden = !state.loading;
 }
 
 function selectTab(name) {
@@ -122,7 +124,8 @@ function boardLabel(p) {
 function renderBoardSelect() {
   const sel = $("board-select");
   sel.innerHTML = "";
-  const placeholder = new Option(state.profiles.length ? "Choose a saved board" : "No saved boards yet", "");
+  const text = state.loading ? "Loading boards…" : state.profiles.length ? "Choose a saved board" : "No saved boards yet";
+  const placeholder = new Option(text, "");
   placeholder.disabled = true;
   sel.append(placeholder);
   for (const p of state.profiles) {
@@ -131,17 +134,24 @@ function renderBoardSelect() {
     sel.append(opt);
   }
   sel.value = state.board ? state.board.id : "";
-  sel.disabled = state.profiles.length === 0;
+  sel.disabled = state.loading || busy || state.profiles.length === 0;
+  $("new-board").disabled = state.loading || busy;
 }
 
-async function refreshProfiles() {
+/**
+ * Reload the dropdown's list. Returns false if the server couldn't be reached; the error
+ * banner then offers `retry` (by default this same reload; at start-up the whole start).
+ */
+async function refreshProfiles(retry = refreshProfiles) {
+  let ok = true;
   try {
     state.profiles = await api.listProfiles();
   } catch (err) {
-    state.profiles = [];
-    showError(`Couldn't load saved boards. ${err.message}`);
+    ok = false;
+    showError(`Couldn't load saved boards. ${err.message}`, { label: "Retry", onClick: () => retry() });
   }
   renderBoardSelect();
+  return ok;
 }
 
 /** Ask before throwing away unsaved boxes. */
@@ -154,11 +164,17 @@ async function openBoard(id) {
   try {
     state.board = await api.getProfile(id);
   } catch (err) {
-    showError(`Couldn't open that board. ${err.message}`);
     if (hashBoard() === id) setHashBoard(null);
-    renderBoardSelect();
+    if (state.loading) { // start-up: fall back to the empty Set up screen
+      state.loading = false;
+      render();
+    } else {
+      renderBoardSelect();
+    }
+    showError(`Couldn't open that board. ${err.message}`);
     return;
   }
+  state.loading = false;
   state.dirty = false;
   // A ready saved board opens on Inspect; anything else needs Set up first (DESIGN.md flow).
   state.tab = inspectLockReason() ? "setup" : "inspect";
@@ -376,7 +392,8 @@ function syncPanel(boxes) {
 // --- Save: PUT parts (server calibrates, ~6-16 s) while polling the profile for progress ----------
 
 const POLL_MS = 500;
-let busy = false;      // saving or a background recalibration: editing is locked
+let busy = false;      // saving, checking photos or a background recalibration: editing is locked
+let saving = false;    // a save the user started is running (warn before leaving)
 let saveInfo = "";     // "Saved · calibrated in 6.4 s" after the last save
 
 function canInspect() {
@@ -476,6 +493,7 @@ async function saveBoard() {
   const pid = state.board.id;
   const parts = annotator.getBoxes().map(({ name, box }) => ({ name, box }));
   annotator.select(null);
+  saving = true;
   setBusy(true);
   showProgress({ done: 0, total: parts.length });
   const stop = pollProgress(pid, (p) => {
@@ -487,12 +505,14 @@ async function saveBoard() {
     report = await api.putParts(pid, parts);
   } catch (err) {
     stop();
+    saving = false;
     setBusy(false);
     // Boxes stay as they are (still unsaved); Retry sends exactly the same request again.
     showError(`Couldn't save the board. ${err.message}`, { label: "Retry", onClick: saveBoard });
     return;
   }
   stop();
+  saving = false;
   state.dirty = false;
   try {
     state.board = await api.getProfile(pid);
@@ -562,8 +582,11 @@ function render() {
 
 // --- Start -------------------------------------------------------------------------------------
 
+// Warn before leaving with unsaved boxes, or while a save or a photo check you started is
+// still running (its result would be lost). A background recalibration doesn't count:
+// the server finishes it either way.
 window.addEventListener("beforeunload", (e) => {
-  if (state.dirty) {
+  if (state.dirty || saving || inspect.running) {
     e.preventDefault();
     e.returnValue = ""; // required by some browsers to show the prompt
   }
@@ -583,13 +606,31 @@ window.addEventListener("hashchange", () => {
   else newBoard();
 });
 
+/**
+ * Load the saved boards, then the board named in the address (if any), behind the
+ * loading screen. If the server can't be reached the banner's Retry runs this again.
+ */
+async function start() {
+  state.loading = true;
+  $("loading-text").textContent = "Loading saved boards…";
+  render();
+  if (!(await refreshProfiles(start))) {
+    $("loading-text").textContent = "Waiting for the app server…";
+    return; // stay on the loading screen; the banner says what to do and offers Retry
+  }
+  clearBanner();
+  const id = hashBoard();
+  if (id) {
+    await openBoard(id); // ends the loading state itself, also when the board is gone
+  } else {
+    state.loading = false;
+    render();
+  }
+}
+
 setupTabs();
 setupBoardControls();
-render();
-refreshProfiles().then(() => {
-  const id = hashBoard();
-  if (id) openBoard(id);
-});
+start();
 
 // Dev hook for the browser checks (tools drive the canvas through it); not used by the app.
-window.__pcb = { state, inspect, get annotator() { return annotator; }, get panel() { return panel; } };
+window.__pcb = { state, inspect, timeouts: api.TIMEOUTS, get annotator() { return annotator; }, get panel() { return panel; } };
