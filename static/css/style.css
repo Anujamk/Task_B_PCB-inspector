@@ -283,6 +283,48 @@ button, input, select { font: inherit; color: inherit; }
 
 .empty p { margin: 0; }
 
+/* --- Form field ------------------------------------------------------------------------------ */
+.field { display: flex; flex-direction: column; gap: var(--s2); max-width: 400px; margin-bottom: var(--s4); }
+.field__label { font-weight: 500; }
+.input:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* --- Upload zone (1px dashed, r-large, 48px padding) ------------------------------------------- */
+.upload {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s7);
+  border: 1px dashed var(--border-input);
+  border-radius: var(--r-large);
+  background: var(--surface);
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+
+.upload:hover, .upload.is-over { background: var(--surface-inset); }
+.upload.is-over { border-color: var(--blue); }
+.upload.is-busy { cursor: progress; }
+
+.upload__icon { display: flex; color: var(--text-secondary); margin-bottom: var(--s1); }
+.upload__title { font-size: 16px; line-height: 24px; font-weight: 500; }
+
+.upload-note { margin: var(--s3) 0 0; }
+
+.spinner { animation: spin 800ms linear infinite; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Temporary reference preview (replaced by the canvas in build step 3) */
+.preview {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100vh - 220px);
+  margin: 0 auto;
+  object-fit: contain;
+}
+
 /* --- Banners ------------------------------------------------------------------------------- */
 .banner {
   display: flex;
@@ -327,4 +369,5 @@ button, input, select { font: inherit; color: inherit; }
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+  .spinner { animation: none !important; }
 }

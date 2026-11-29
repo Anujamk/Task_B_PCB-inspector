@@ -2,6 +2,7 @@
 // Screens render from `state`; later steps add the upload, canvas and parts panel.
 
 import * as api from "./api.js";
+import { createUploadZone } from "./upload.js";
 
 const state = {
   profiles: [],     // ProfileSummary[] for the dropdown
@@ -172,7 +173,52 @@ function setupBoardControls() {
   $("new-board").addEventListener("click", newBoard);
 }
 
-// --- Set up screen (placeholder content until steps 2-5) -------------------------------------
+// --- Set up screen: reference upload ---------------------------------------------------------
+
+const NAME_MAX = 100; // app/storage.py keeps at most 100 characters
+
+function renderUpload(body) {
+  const field = document.createElement("div");
+  field.className = "field";
+  field.innerHTML = `
+    <label class="field__label ui" for="board-name">Board name <span class="muted">(optional)</span></label>
+    <input class="input field__input" id="board-name" type="text" maxlength="${NAME_MAX}"
+           autocomplete="off" spellcheck="false" placeholder="Uses the photo's file name if empty">`;
+  const nameInput = field.querySelector("input");
+
+  const zone = createUploadZone({
+    title: "Upload a photo of a good board",
+    onError: showError,
+    onFile: async (file) => {
+      clearBanner();
+      zone.setBusy("Uploading and checking the photo…");
+      nameInput.disabled = true;
+      try {
+        const board = await api.createProfile(file, nameInput.value.trim());
+        state.board = board;
+        state.dirty = false;
+        state.tab = "setup";
+        setHashBoard(board.id);
+        await refreshProfiles();
+        render();
+      } catch (err) {
+        // Keep the zone and the typed name, so the user can just pick another photo.
+        zone.setBusy(null);
+        nameInput.disabled = false;
+        showError(`Couldn't use that photo. ${err.message}`);
+        zone.el.focus();
+      }
+    },
+  });
+
+  const hint = document.createElement("p");
+  hint.className = "ui secondary upload-note";
+  hint.textContent = "Take it from the same camera position you will use for the test photos. "
+    + "Next you draw a box around each part and name it.";
+  body.append(field, zone.el, hint);
+}
+
+// --- Set up screen -------------------------------------------------------------------------------
 
 function renderSetup() {
   const title = $("setup-title");
@@ -181,11 +227,9 @@ function renderSetup() {
   body.innerHTML = "";
   if (!state.board) {
     title.textContent = "Set up a board";
+    title.removeAttribute("title");
     sub.textContent = "";
-    const empty = document.createElement("div");
-    empty.className = "empty";
-    empty.innerHTML = "<p>Upload a photo of a good board, then draw a box around each part.</p>";
-    body.append(empty);
+    renderUpload(body);
     return;
   }
   const b = state.board;
@@ -196,10 +240,12 @@ function renderSetup() {
   size.className = "num";
   size.textContent = `${b.image_size[0]} × ${b.image_size[1]} px`;
   sub.append(size, ` · ${b.n_parts === 1 ? "1 part" : `${b.n_parts} parts`}`);
-  const empty = document.createElement("div");
-  empty.className = "empty";
-  empty.innerHTML = "<p>The annotation canvas comes in the next steps.</p>";
-  body.append(empty);
+  // Temporary preview until the Konva canvas (build step 3) replaces it.
+  const img = document.createElement("img");
+  img.className = "preview";
+  img.alt = `Reference photo of ${b.name}`;
+  img.src = b.display_url;
+  body.append(img);
 }
 
 function render() {
