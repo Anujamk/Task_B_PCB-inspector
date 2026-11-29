@@ -53,6 +53,22 @@ mimetypes.add_type("text/css", ".css")
 mimetypes.add_type("font/woff2", ".woff2")
 
 
+# Without a Cache-Control header browsers guess how long to keep a file, and after an
+# app update one can keep running an old main.js against a new geometry.js (a module
+# import error and a blank page). "no-cache" makes the browser ask every time; an
+# unchanged file comes back as a tiny 304 (ETag), so it costs nothing on localhost.
+NO_CACHE = {"Cache-Control": "no-cache"}
+
+
+class NoCacheStaticFiles(StaticFiles):
+    """StaticFiles that always revalidates, so the browser never runs stale JS or CSS."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(NO_CACHE)
+        return response
+
+
 class ApiError(Exception):
     """An error with an HTTP status and a plain-English message."""
 
@@ -100,7 +116,7 @@ def create_app(profiles_root: Path = PROFILES_DIR) -> FastAPI:
     app = FastAPI(title="PCB Missing-Component Inspector", lifespan=lifespan,
                   docs_url="/docs" if dev_docs else None, redoc_url="/redoc" if dev_docs else None)
     app.state.store, app.state.manager = store, manager
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", NoCacheStaticFiles(directory=STATIC_DIR), name="static")
 
     # --- Errors -------------------------------------------------------------------------
 
@@ -159,7 +175,7 @@ def create_app(profiles_root: Path = PROFILES_DIR) -> FastAPI:
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
         """Serve the single-page frontend."""
-        return FileResponse(STATIC_DIR / "index.html")
+        return FileResponse(STATIC_DIR / "index.html", headers=NO_CACHE)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:

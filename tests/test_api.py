@@ -92,6 +92,17 @@ def test_static_files_have_browser_mime_types(client) -> None:
         assert r.status_code == 200 and r.headers["content-type"].split(";")[0] == mime, url
 
 
+def test_frontend_files_are_revalidated(client) -> None:
+    """No stale JS after an update: page and static files say no-cache, and a repeat
+    request with the ETag gets a cheap 304."""
+    for url in ("/", "/static/js/main.js", "/static/css/style.css"):
+        r = client.get(url)
+        assert r.headers.get("cache-control") == "no-cache", url
+    r = client.get("/static/js/main.js")
+    again = client.get("/static/js/main.js", headers={"If-None-Match": r.headers["etag"]})
+    assert again.status_code == 304 and again.headers.get("cache-control") == "no-cache"
+
+
 def test_index_references_only_existing_local_files(client) -> None:
     html = client.get("/").text
     for ref in re.findall(r"""(?:src|href)="(/static/[^"]+)\"""", html):
