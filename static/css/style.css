@@ -522,6 +522,48 @@ button, input, select { font: inherit; color: inherit; }
 .result-photo__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-photo__note { margin: 0; color: var(--warn); }
 
+/* Details panel: collapsed by default; per-part table, numbers right-aligned in mono */
+.result-details { border-top: 1px solid var(--border); margin: 0 calc(-1 * var(--s4)) calc(-1 * var(--s4)); }
+
+.result-details__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 40px;
+  padding: 0 var(--s4);
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+  border-radius: 0 0 var(--r-card) var(--r-card);
+  transition: background-color 120ms ease-out;
+}
+
+.result-details__toggle::-webkit-details-marker { display: none; }
+.result-details__toggle:hover { background: var(--surface-inset); }
+.result-details[open] .result-details__toggle { border-radius: 0; }
+.result-details__chevron { transition: transform 180ms ease-out; }
+.result-details[open] .result-details__chevron { transform: rotate(90deg); }
+
+.result-details__scroll { overflow-x: auto; padding: 0 var(--s4) var(--s4); }
+
+.details-table { width: 100%; border-collapse: collapse; }
+.details-table th, .details-table td {
+  padding: var(--s1) var(--s2);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.details-table th:first-child, .details-table td:first-child { padding-left: 0; }
+.details-table th:last-child, .details-table td:last-child { padding-right: 0; }
+.details-table thead th { color: var(--text-secondary); font-weight: 500; vertical-align: bottom; white-space: normal; }
+.details-table .n { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.details-table thead .n { font-family: var(--font); }
+.details-table tbody th { font-weight: 500; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.details-table tr.is-missing td:nth-child(2) { color: var(--missing); font-weight: 500; }
+.details-table .over { color: var(--missing); font-weight: 600; }
+.details-table__warn { color: var(--warn); vertical-align: -2px; }
+
 /* Boxes on photos (DESIGN.md section 6). Every box has a white outer stroke, 1.5px each
    side of the coloured stroke, so it shows on a green board. Widths are screen px. */
 .pbox {

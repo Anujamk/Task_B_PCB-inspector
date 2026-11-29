@@ -1,6 +1,6 @@
 // One result card per test photo (DESIGN.md section 5 "Result card"), top to bottom:
-// verdict block, warning banner (if any caveats), photo with boxes, file name.
-// The Details toggle is added in step 4.2.3.
+// verdict block, warning banner (if any caveats), photo with boxes, file name,
+// "Details" toggle (per-part numbers, collapsed by default).
 //
 // Boxes are an HTML layer over the <img>, positioned in % of the photo's full-res size
 // (image_size from the API). They scale with the photo at any displayed size, and CSS
@@ -163,6 +163,71 @@ function note(fig, text) {
   fig.querySelector("figcaption").before(p);
 }
 
+const TRIGGER = { zncc: "ZNCC", core: "Core", both: "Both" };
+/** One decimal with a true minus sign (lines up in mono); -0.04 shows as 0.0, not −0.0. */
+function fmt(v) {
+  const s = Math.abs(v).toFixed(1);
+  return v < 0 && s !== "0.0" ? `−${s}` : s;
+}
+
+/**
+ * Details: per part, how far each check's score dropped below what that part scored on
+ * its own jittered copies at calibration, in units of their spread. MISSING when either
+ * drop is above k (DECISIONS #4), so a drop above k is the reason for the verdict and
+ * is set in bold red as well as named in the Trigger column.
+ */
+function detailsPanel(photo) {
+  const el = document.createElement("details");
+  el.className = "result-details";
+  el.innerHTML = `
+    <summary class="result-details__toggle ui">
+      <svg class="icon result-details__chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <path d="M6 3.5L10.5 8 6 12.5"/></svg>Details</summary>
+    <div class="result-details__scroll">
+      <table class="details-table ui">
+        <thead><tr>
+          <th scope="col">Part</th><th scope="col">Verdict</th>
+          <th scope="col" class="n" title="How far the ZNCC score fell below calibration, in spreads">ZNCC drop</th>
+          <th scope="col" class="n" title="How far the core-vs-ring score fell below calibration, in spreads">Core drop</th>
+          <th scope="col" class="n" title="Threshold: a drop above k means missing">k</th>
+          <th scope="col">Trigger</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>`;
+  const body = el.querySelector("tbody");
+  for (const p of photo.parts) {
+    const tr = document.createElement("tr");
+    tr.className = p.verdict === "MISSING" ? "is-missing" : "";
+    const cells = [
+      [p.name, "name"],
+      [p.verdict === "MISSING" ? "Missing" : "Present", ""],
+      [fmt(p.zncc_drop), `n${p.zncc_drop > p.k ? " over" : ""}`],
+      [fmt(p.core_drop), `n${p.core_drop > p.k ? " over" : ""}`],
+      [p.k.toFixed(1), "n"],
+      [p.trigger ? TRIGGER[p.trigger] : "–", p.trigger ? "" : "muted"],
+    ];
+    for (const [text, cls] of cells) {
+      const td = document.createElement(cls === "name" ? "th" : "td");
+      if (cls === "name") td.scope = "row";
+      td.className = cls;
+      td.textContent = text;
+      tr.append(td);
+    }
+    const name = tr.firstChild;
+    name.title = p.name;
+    if (!p.reliable) {
+      // Low confidence: an icon and the reason, never colour alone.
+      name.insertAdjacentHTML("beforeend", ` <svg class="icon details-table__warn" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+        stroke-width="1.5" role="img" aria-label="low confidence"><path d="M8 2.25l6.25 11H1.75z" stroke-linejoin="round"/>
+        <path d="M8 6.5v3M8 11.25v.5"/></svg>`);
+      name.title = `${p.name}: low confidence (${p.warnings.join("; ")})`;
+    }
+    body.append(tr);
+  }
+  return el;
+}
+
 /** The whole card for one photo; `url` is an object URL of the photo the user chose. */
 export function resultCard(photo, url) {
   const card = document.createElement("article");
@@ -173,6 +238,6 @@ export function resultCard(photo, url) {
   card.append(verdictBlock(photo));
   const banner = caveatBanner(photo);
   if (banner) card.append(banner);
-  card.append(photoWithBoxes(photo, url));
+  card.append(photoWithBoxes(photo, url), detailsPanel(photo));
   return card;
 }
