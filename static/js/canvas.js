@@ -77,10 +77,15 @@ export class Annotator {
     });
     this.boxLayer.add(this.transformer);
 
-    this.preview = new Konva.Rect({
-      stroke: this.colors.blue, strokeWidth: 1, dash: [4, 4], strokeScaleEnabled: false,
-      fill: "rgba(0, 112, 243, 0.08)", visible: false, listening: false,
+    // The box being drawn: dark dashes over a solid white outline (DESIGN.md section 6,
+    // "Drawing"). Light/dark contrast, not hue, so it shows on any board colour and for
+    // colour-blind users (the first version, 1px blue dashes, was hard to see on green).
+    this.preview = new Konva.Group({ visible: false, listening: false });
+    this.previewHalo = new Konva.Rect({ stroke: "#ffffff", strokeWidth: HALO, strokeScaleEnabled: false });
+    this.previewLine = new Konva.Rect({
+      stroke: this.colors.primary, strokeWidth: STROKE, strokeScaleEnabled: false, dash: [6, 4],
     });
+    this.preview.add(this.previewHalo, this.previewLine);
     this.boxLayer.add(this.preview);
 
     for (const p of opts.boxes || []) this.addBox(p.name, g.fromApiBox(p.box), { silent: true });
@@ -375,7 +380,8 @@ export class Annotator {
       const p = this.pointer();
       if (!p) return;
       this.drawing = { start: g.clampPoint(p, this.W, this.H) };
-      this.preview.setAttrs({ ...this.drawing.start, width: 0, height: 0, visible: true });
+      this.setPreview({ ...this.drawing.start, w: 0, h: 0 });
+      this.preview.visible(true);
       this.preview.moveToTop();
     });
     // Window-level move/up: the drag keeps working when the pointer leaves the canvas.
@@ -385,7 +391,7 @@ export class Annotator {
       this.stage.setPointersPositions(e);
       const p = g.clampPoint(this.pointer(), this.W, this.H);
       const r = g.normRect(this.drawing.start.x, this.drawing.start.y, p.x, p.y);
-      this.preview.setAttrs({ x: r.x, y: r.y, width: r.w, height: r.h });
+      this.setPreview(r);
       this.boxLayer.batchDraw();
     };
     this.onWinUp = (e) => {
@@ -418,6 +424,12 @@ export class Annotator {
     this.container.style.cursor = locked ? "default" : "crosshair";
     this.container.setAttribute("aria-disabled", String(locked));
     this.boxLayer.batchDraw();
+  }
+
+  setPreview(r) {
+    const attrs = { x: r.x, y: r.y, width: r.w, height: r.h };
+    this.previewHalo.setAttrs(attrs);
+    this.previewLine.setAttrs(attrs);
   }
 
   cancelDrawing() {

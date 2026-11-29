@@ -156,6 +156,7 @@ visible. Stroke widths are screen pixels and do not scale with the image.
 
 | State | Stroke | Fill | Label |
 |---|---|---|---|
+| Drawing (box being dragged) | 2px dashed `--primary` (6 on, 4 off) over the white outer stroke | none | none |
 | Annotating | 2px `--primary` | none | name, dark chip, white text |
 | Selected | 2px `--blue`, handles | blue 8% | name, blue chip |
 | Present | 2px solid `--ok` | none | on hover only |
