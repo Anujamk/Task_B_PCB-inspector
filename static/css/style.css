@@ -560,6 +560,64 @@ button, input, select { font: inherit; color: inherit; }
    view opens on click (4.4.2). */
 .result-photo__frame img { display: block; max-width: 100%; max-height: min(40vh, 360px); width: auto; height: auto; }
 .result-photo__boxes { position: absolute; inset: 0; }
+
+/* Card photo opens the enlarged view: zoom cursor, focus ring, and a small enlarge icon
+   in the bottom-right corner so it is visible over screen share without hovering. */
+.result-photo__frame[role="button"] { cursor: zoom-in; }
+.result-photo__frame[role="button"]:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.result-photo__enlarge {
+  position: absolute;
+  right: var(--s2);
+  bottom: var(--s2);
+  z-index: 4; /* above the boxes and their labels */
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+  pointer-events: none;
+}
+
+/* Enlarged photo dialog: as large as the window allows; the photo keeps its aspect ratio. */
+.photo-dialog {
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  overflow: hidden;
+}
+.photo-dialog[open] { animation: dialog-in 180ms ease-out; }
+.photo-dialog::backdrop { background: rgb(0 0 0 / 0.6); }
+@keyframes dialog-in { from { opacity: 0; transform: scale(0.98); } }
+
+.photo-dialog__inner { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s4); }
+.photo-dialog__head { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
+.photo-dialog__name {
+  margin: 0; font-weight: 500; flex: 0 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.photo-dialog__verdict {
+  margin: 0; flex: 0 1 auto; min-width: 0;
+  display: flex; align-items: center; gap: var(--s2);
+  padding: var(--s1) var(--s2); border-radius: var(--r-control); font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.photo-dialog__verdict .icon-20 { width: 16px; height: 16px; }
+.photo-dialog__close { margin-left: auto; border-color: transparent; }
+
+/* Head (40) + gap (12) + padding (2 x 16) + the dialog's 48px margin = 132 px of chrome. */
+.photo-dialog .result-photo__frame img { max-width: calc(100vw - 80px); max-height: calc(100vh - 132px); }
+.photo-dialog .result-photo__name { display: none; } /* the file name is in the head */
+
+/* Enlarged: every label shown, not just on hover */
+.result-photo--large .pbox--present .pbox__label,
+.result-photo--large .pbox--unreliable .pbox__label { visibility: visible; }
 .result-photo__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-photo__note { margin: 0; color: var(--warn); }
 

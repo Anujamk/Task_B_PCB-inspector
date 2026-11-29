@@ -112,9 +112,13 @@ function layoutLabels(frame) {
   }
 }
 
-function photoWithBoxes(photo, url) {
+/**
+ * The photo with its boxes. `large` is the enlarged view (dialog): every label shown, not
+ * just missing ones, since there is room and nothing else to look at.
+ */
+function photoWithBoxes(photo, url, large = false) {
   const fig = document.createElement("figure");
-  fig.className = "result-photo";
+  fig.className = `result-photo${large ? " result-photo--large" : ""}`;
   fig.innerHTML = `<div class="result-photo__frame"><img alt=""><div class="result-photo__boxes" aria-hidden="true"></div></div>
     <figcaption class="result-photo__name ui secondary"></figcaption>`;
   const frame = fig.querySelector(".result-photo__frame");
@@ -151,9 +155,82 @@ function photoWithBoxes(photo, url) {
     frame.remove();
     note(fig, "This photo can't be shown in the browser. The verdict above still applies.");
   });
-  new ResizeObserver(() => layoutLabels(frame)).observe(frame);
+  fig.resizeObserver = new ResizeObserver(() => layoutLabels(frame));
+  fig.resizeObserver.observe(frame);
   img.src = url;
   return fig;
+}
+
+// --- Enlarged photo: one shared native <dialog> (focus trap, Esc and backdrop for free) ----
+
+const ICON_CLOSE = `<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+  <path d="M4 4l8 8M12 4l-8 8"/></svg>`;
+const ICON_ENLARGE = `<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+  <path d="M9.5 2.75h3.75V6.5M6.5 13.25H2.75V9.5M13.25 2.75L9 7M2.75 13.25L7 9"/></svg>`;
+
+let dialog = null;
+let opener = null; // the card photo that opened the dialog; gets focus back on close
+
+function photoDialog() {
+  if (dialog) return dialog;
+  dialog = document.createElement("dialog");
+  dialog.className = "photo-dialog";
+  dialog.setAttribute("aria-labelledby", "photo-dialog-name");
+  dialog.innerHTML = `
+    <div class="photo-dialog__inner">
+      <div class="photo-dialog__head">
+        <h2 class="photo-dialog__name ui" id="photo-dialog-name"></h2>
+        <p class="photo-dialog__verdict ui"></p>
+        <button class="btn btn--icon photo-dialog__close" type="button" aria-label="Close" title="Close (Esc)">${ICON_CLOSE}</button>
+      </div>
+      <div class="photo-dialog__body"></div>
+    </div>`;
+  dialog.querySelector(".photo-dialog__close").addEventListener("click", () => dialog.close());
+  // The inner box fills the dialog, so a click whose target is the dialog itself is on the backdrop.
+  dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+  dialog.addEventListener("close", () => {
+    const body = dialog.querySelector(".photo-dialog__body");
+    body.querySelector(".result-photo")?.resizeObserver.disconnect();
+    body.innerHTML = "";
+    if (opener?.isConnected) opener.focus();
+    opener = null;
+  });
+  document.body.append(dialog);
+  return dialog;
+}
+
+function openPhoto(photo, url, from) {
+  const d = photoDialog();
+  const v = verdictOf(photo);
+  d.querySelector(".photo-dialog__name").textContent = photo.filename;
+  d.querySelector(".photo-dialog__name").title = photo.filename;
+  const verdict = d.querySelector(".photo-dialog__verdict");
+  verdict.className = `photo-dialog__verdict ui verdict--${v.kind}`;
+  verdict.innerHTML = v.icon;
+  verdict.append(v.names ? `${v.word}: ${v.names}` : v.word);
+  verdict.title = verdict.textContent;
+  const fig = photoWithBoxes(photo, url, true);
+  d.querySelector(".photo-dialog__body").append(fig);
+  opener = from;
+  d.showModal();
+  d.querySelector(".photo-dialog__close").focus();
+}
+
+/** Make the card's photo open the enlarged view (click, Enter or Space). */
+function makeEnlargeable(fig, photo, url) {
+  const frame = fig.querySelector(".result-photo__frame");
+  frame.tabIndex = 0;
+  frame.setAttribute("role", "button");
+  frame.setAttribute("aria-label", `Enlarge ${photo.filename}`);
+  frame.title = "Click to enlarge";
+  frame.insertAdjacentHTML("beforeend", `<span class="result-photo__enlarge" aria-hidden="true">${ICON_ENLARGE}</span>`);
+  frame.addEventListener("click", () => openPhoto(photo, url, frame));
+  frame.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openPhoto(photo, url, frame);
+    }
+  });
 }
 
 function note(fig, text) {
@@ -238,6 +315,8 @@ export function resultCard(photo, url) {
   card.append(verdictBlock(photo));
   const banner = caveatBanner(photo);
   if (banner) card.append(banner);
-  card.append(photoWithBoxes(photo, url), detailsPanel(photo));
+  const fig = photoWithBoxes(photo, url);
+  makeEnlargeable(fig, photo, url);
+  card.append(fig, detailsPanel(photo));
   return card;
 }
