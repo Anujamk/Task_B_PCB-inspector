@@ -9,6 +9,9 @@ export const NAME_MAX = 40;
 const ICON_DELETE = `<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
   <path d="M2.75 4.25h10.5M6.25 4.25V2.75h3.5v1.5M4.25 4.25l.6 9h6.3l.6-9M6.75 6.75v4M9.25 6.75v4"/></svg>`;
 
+const ICON_WARN = `<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+  <path d="M8 2.25l6.25 11H1.75z" stroke-linejoin="round"/><path d="M8 6.5v3M8 11.25v.5"/></svg>`;
+
 /** Plain-English problem with `name` given the other names, or "" if it's fine. */
 export function nameProblem(name, otherNames) {
   const n = name.trim();
@@ -164,7 +167,7 @@ export class PartsPanel {
     row.input.select();
   }
 
-  /** Calibration warnings under each row (filled in build step 5). */
+  /** Calibration warnings under each row, keyed by part name ({} clears them). */
   setWarnings(byName) {
     for (const row of this.rows.values()) {
       const list = row.li.querySelector(".part-row__warnings");
@@ -172,10 +175,20 @@ export class PartsPanel {
       list.innerHTML = "";
       for (const w of warns) {
         const li = document.createElement("li");
-        li.textContent = w;
+        li.innerHTML = ICON_WARN;
+        li.append(document.createTextNode(w));
         list.append(li);
       }
       list.hidden = warns.length === 0;
+      row.li.classList.toggle("has-warning", warns.length > 0);
+    }
+  }
+
+  /** Read-only while saving: no typing, no deleting. */
+  setLocked(locked) {
+    for (const row of this.rows.values()) {
+      row.input.disabled = locked;
+      row.del.disabled = locked;
     }
   }
 }

@@ -34,6 +34,7 @@ export class Annotator {
     this.nextId = 1;
     this.selected = null;
     this.drawing = null;
+    this.locked = false;
     this.view = { scale: 1, offset: { x: 0, y: 0 } };
     this.colors = {
       primary: css("--primary"), blue: css("--blue"), onDark: css("--on-dark"),
@@ -142,7 +143,7 @@ export class Annotator {
     const b = { id, name, box: g.snapBox(box, this.W, this.H) };
     b.halo = new Konva.Rect({ stroke: "#ffffff", strokeWidth: HALO, strokeScaleEnabled: false, listening: false });
     b.rect = new Konva.Rect({
-      strokeWidth: STROKE, strokeScaleEnabled: false, draggable: true, name: "box",
+      strokeWidth: STROKE, strokeScaleEnabled: false, draggable: !this.locked, name: "box",
       fill: "rgba(0, 0, 0, 0)", // transparent fill so the whole box is clickable and draggable
     });
     b.tag = new Konva.Tag({ cornerRadius: 2 });
@@ -193,8 +194,8 @@ export class Annotator {
       this.syncBox(b);
       this.changed();
     });
-    b.rect.on("mouseenter", () => { this.container.style.cursor = "move"; });
-    b.rect.on("mouseleave", () => { this.container.style.cursor = "crosshair"; });
+    b.rect.on("mouseenter", () => { if (!this.locked) this.container.style.cursor = "move"; });
+    b.rect.on("mouseleave", () => { if (!this.locked) this.container.style.cursor = "crosshair"; });
   }
 
   /** Push b.box and the selected/annotating style into the Konva nodes. */
@@ -250,7 +251,7 @@ export class Annotator {
 
   remove(id) {
     const b = this.boxes.get(id);
-    if (!b) return;
+    if (!b || this.locked) return;
     if (this.selected === id) this.select(null);
     b.halo.destroy(); b.rect.destroy(); b.label.destroy();
     this.boxes.delete(id);
@@ -280,7 +281,7 @@ export class Annotator {
   bindDrawing() {
     this.container.style.cursor = "crosshair";
     this.stage.on("pointerdown", (e) => {
-      if (e.evt.button !== 0) return;
+      if (e.evt.button !== 0 || this.locked) return;
       if (e.target !== this.stage && e.target !== this.image) return; // on a box or a handle
       const p = this.pointer();
       if (!p) return;
@@ -317,6 +318,17 @@ export class Annotator {
     window.addEventListener("pointerup", this.onWinUp);
   }
 
+  /** Read-only while the board is being saved/calibrated: no drawing, moving, resizing or deleting. */
+  setLocked(locked) {
+    this.locked = locked;
+    this.cancelDrawing();
+    for (const b of this.boxes.values()) b.rect.draggable(!locked);
+    this.transformer.resizeEnabled(!locked);
+    this.container.style.cursor = locked ? "default" : "crosshair";
+    this.container.setAttribute("aria-disabled", String(locked));
+    this.boxLayer.batchDraw();
+  }
+
   cancelDrawing() {
     if (!this.drawing) return false;
     this.drawing = null;
@@ -330,6 +342,7 @@ export class Annotator {
   bindKeys() {
     this.onKey = (e) => {
       if (isTyping(e.target) || !this.container.isConnected || this.container.offsetParent === null) return;
+      if (this.locked) return;
       if ((e.key === "Delete" || e.key === "Backspace") && this.selected != null) {
         e.preventDefault();
         this.remove(this.selected);

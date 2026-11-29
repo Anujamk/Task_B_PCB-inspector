@@ -20,19 +20,42 @@ const $ = (id) => document.getElementById(id);
 const ICON_ERROR = `<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
   <circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v4M8 10.75v.5"/></svg>`;
 
-export function showError(message) {
+const ICON_WARN = `<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+  <path d="M8 2.25l6.25 11H1.75z" stroke-linejoin="round"/><path d="M8 6.5v3M8 11.25v.5"/></svg>`;
+
+/**
+ * One banner at a time above the screen. kind "error" (what failed + what to do) or
+ * "warn"; `action` {label, onClick} adds a button such as "Retry".
+ */
+function showBanner(kind, message, action = null) {
   const slot = $("banner-slot");
   slot.innerHTML = "";
   const div = document.createElement("div");
-  div.className = "banner banner--error";
-  div.setAttribute("role", "alert");
-  div.innerHTML = `${ICON_ERROR}<div class="banner__body"></div>
+  div.className = `banner banner--${kind}`;
+  div.setAttribute("role", kind === "error" ? "alert" : "status");
+  div.innerHTML = `${kind === "error" ? ICON_ERROR : ICON_WARN}<div class="banner__body"></div>
     <button class="banner__close" type="button" aria-label="Dismiss">
       <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
     </button>`;
   div.querySelector(".banner__body").textContent = message;
+  if (action) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn banner__action";
+    btn.textContent = action.label;
+    btn.addEventListener("click", () => { clearBanner(); action.onClick(); });
+    div.querySelector(".banner__close").before(btn);
+  }
   div.querySelector(".banner__close").addEventListener("click", clearBanner);
   slot.append(div);
+}
+
+export function showError(message, action = null) {
+  showBanner("error", message, action);
+}
+
+function showWarning(message) {
+  showBanner("warn", message);
 }
 
 export function clearBanner() {
@@ -141,6 +164,8 @@ async function openBoard(id) {
   setHashBoard(id);
   setupKey = null; // rebuild the canvas even when re-opening the same board
   render();
+  showCalibration(state.board.calibration);
+  if (state.board.calibration_state === "running") watchCalibration(id);
 }
 
 function newBoard() {
@@ -204,6 +229,7 @@ function renderUpload(body) {
         setHashBoard(board.id);
         await refreshProfiles();
         render();
+        clearBanner();
       } catch (err) {
         // Keep the zone and the typed name, so the user can just pick another photo.
         zone.setBusy(null);
@@ -266,9 +292,24 @@ function renderAnnotate(body, b) {
         </div>
         <p class="ui secondary parts-panel__hint" id="parts-hint">Drag on the photo to draw a box around each part, then name it.</p>
         <ul class="parts-list" id="parts-list"></ul>
-        <p class="ui muted parts-panel__keys">Select a box to move or resize it. Delete removes it, Esc deselects.</p>
+        <div class="save-area">
+          <p class="ui muted parts-panel__keys">Select a box to move or resize it. Delete removes it, Esc deselects.</p>
+          <div class="progress" id="save-progress" hidden>
+            <div class="progress__track" role="progressbar" aria-label="Preparing board" aria-valuemin="0">
+              <div class="progress__bar"></div>
+            </div>
+            <p class="ui secondary" id="save-progress-text">Preparing board</p>
+          </div>
+          <p class="ui secondary save-status" id="save-status" hidden></p>
+          <button class="btn btn--primary save-btn" id="save-btn" type="button">Save board</button>
+          <p class="ui muted save-reason" id="save-reason" hidden></p>
+        </div>
       </aside>
     </div>`;
+  $("save-btn").addEventListener("click", () => {
+    if (canInspect()) selectTab("inspect");
+    else saveBoard();
+  });
   const status = body.querySelector(".canvas-status");
   panel = new PartsPanel(body.querySelector("#parts-list"), {
     onSelect: (id) => annotator.select(id),
@@ -286,11 +327,14 @@ function renderAnnotate(body, b) {
       syncPanel(boxes);
       renderSetupHead();
       renderTabs();
+      renderSaveArea();
     },
     onSelect: (id) => panel.setSelected(id),
     onAdd: (id) => panel.focusName(id),
   });
   syncPanel(annotator.getBoxes());
+  saveInfo = "";
+  renderSaveArea();
 }
 
 function syncPanel(boxes) {
@@ -299,12 +343,165 @@ function syncPanel(boxes) {
   $("parts-hint").hidden = boxes.length > 0;
 }
 
+// --- Save: PUT parts (server calibrates, ~6-16 s) while polling the profile for progress ----------
+
+const POLL_MS = 500;
+let busy = false;      // saving or a background recalibration: editing is locked
+let saveInfo = "";     // "Saved · calibrated in 6.4 s" after the last save
+
+function canInspect() {
+  return !inspectLockReason();
+}
+
+/** Lock or unlock everything that could change the board while it is being calibrated. */
+function setBusy(on) {
+  busy = on;
+  annotator?.setLocked(on);
+  panel?.setLocked(on);
+  $("board-select").disabled = on || state.profiles.length === 0;
+  $("new-board").disabled = on;
+  if (!on) showProgress(null);
+  renderSaveArea();
+}
+
+function showProgress(progress) {
+  const box = $("save-progress");
+  if (!box) return;
+  box.hidden = !busy;
+  const done = progress ? progress.done : 0;
+  const total = progress ? progress.total : (annotator ? annotator.boxes.size : 0);
+  const track = box.querySelector(".progress__track");
+  track.setAttribute("aria-valuemax", String(total || 1));
+  track.setAttribute("aria-valuenow", String(done));
+  box.querySelector(".progress__bar").style.width = `${total ? (100 * done) / total : 0}%`;
+  $("save-progress-text").textContent = total ? `Preparing board · ${done} of ${plural(total, "part", "parts")}`
+    : "Preparing board";
+}
+
+function renderSaveArea() {
+  const btn = $("save-btn");
+  if (!btn) return;
+  const n = annotator ? annotator.boxes.size : 0;
+  const ready = canInspect();
+  btn.textContent = ready ? "Go to inspect" : "Save board";
+  let reason = "";
+  if (busy) reason = "Wait until the board is ready.";
+  else if (!ready && n === 0) reason = "Draw at least one box first.";
+  btn.disabled = Boolean(reason);
+  $("save-reason").textContent = reason;
+  $("save-reason").hidden = !reason || busy;
+  const status = $("save-status");
+  status.textContent = !busy && !state.dirty ? saveInfo : "";
+  status.hidden = !status.textContent;
+}
+
+/** Warnings under the rows, a summary banner when some parts are unreliable, the one-time notice. */
+function showCalibration(report) {
+  if (!report || !panel) return;
+  const st = report.status;
+  if (st.state === "failed") {
+    showError(["Preparing the board failed.", st.error, "Save the board again to retry."].filter(Boolean).join(" "));
+    return;
+  }
+  if (st.state !== "ready") return;
+  const byName = Object.fromEntries(report.parts.map((p) => [p.name, p.warnings]));
+  panel.setWarnings(byName);
+  saveInfo = st.elapsed_s != null ? `Saved · board prepared in ${st.elapsed_s.toFixed(1)} s.` : "Saved.";
+  // One banner, one line per message (DESIGN.md warning banner): the one-time
+  // recalibration notice and the low-confidence summary can both apply.
+  const lines = [];
+  if (st.notice) lines.push(`${st.notice}.`);
+  const weak = report.parts.filter((p) => !p.reliable);
+  if (weak.length) {
+    lines.push(`${plural(weak.length, "part", "parts")} may be checked with low confidence `
+      + `(${weak.map((p) => p.name).join(", ")}). The warning under ${weak.length === 1 ? "it" : "each"} says what to change.`);
+  }
+  if (lines.length) showWarning(lines.join("\n"));
+  renderSaveArea();
+}
+
+/** Poll the profile while the server calibrates; calls onProgress(status) until stop() is called. */
+function pollProgress(pid, onProgress) {
+  let stopped = false;
+  const tick = async () => {
+    if (stopped) return;
+    try {
+      const p = await api.getProfile(pid);
+      if (!stopped && p.calibration) onProgress(p);
+    } catch { /* a missed poll is harmless; the next one or the PUT result decides */ }
+    if (!stopped) timer = setTimeout(tick, POLL_MS);
+  };
+  let timer = setTimeout(tick, POLL_MS);
+  return () => { stopped = true; clearTimeout(timer); };
+}
+
+async function saveBoard() {
+  if (busy || !annotator || !state.board) return;
+  if (!panel.validateAll()) return; // shows every name problem and focuses the first
+  if (annotator.boxes.size === 0) return;
+  clearBanner();
+  const pid = state.board.id;
+  const parts = annotator.getBoxes().map(({ name, box }) => ({ name, box }));
+  annotator.select(null);
+  setBusy(true);
+  showProgress({ done: 0, total: parts.length });
+  const stop = pollProgress(pid, (p) => {
+    const pr = p.calibration.status.progress;
+    if (busy && pr) showProgress(pr);
+  });
+  let report;
+  try {
+    report = await api.putParts(pid, parts);
+  } catch (err) {
+    stop();
+    setBusy(false);
+    // Boxes stay as they are (still unsaved); Retry sends exactly the same request again.
+    showError(`Couldn't save the board. ${err.message}`, { label: "Retry", onClick: saveBoard });
+    return;
+  }
+  stop();
+  state.dirty = false;
+  try {
+    state.board = await api.getProfile(pid);
+  } catch {
+    // The save worked; only the refresh failed. Reflect the saved state locally.
+    state.board = { ...state.board, n_parts: parts.length, calibration_state: report.status.state, parts };
+  }
+  setBusy(false);
+  await refreshProfiles();
+  renderSetupHead();
+  renderTabs();
+  showCalibration(report);
+  $("save-btn").focus();
+}
+
+/** A board opened while the server recalibrates it in the background (settings changed). */
+function watchCalibration(pid) {
+  setBusy(true);
+  showProgress(state.board.calibration?.status.progress);
+  const stop = pollProgress(pid, (p) => {
+    const st = p.calibration.status;
+    if (st.state === "running") {
+      showProgress(st.progress);
+      return;
+    }
+    stop();
+    if (!state.board || state.board.id !== pid) return;
+    state.board = p;
+    setBusy(false);
+    renderSetupHead();
+    renderTabs();
+    showCalibration(p.calibration);
+  });
+}
+
 function renderSetup() {
   const key = state.board ? state.board.id : "new";
   if (key !== setupKey) {
     annotator?.destroy();
     annotator = null;
     panel = null;
+    busy = false;
     setupKey = key;
     const body = $("setup-body");
     body.innerHTML = "";
@@ -334,7 +531,7 @@ window.addEventListener("hashchange", () => {
   const id = hashBoard();
   const current = state.board ? state.board.id : null;
   if (id === current) return;
-  if (!confirmDiscard()) {
+  if (busy || !confirmDiscard()) { // never switch boards in the middle of a calibration
     setHashBoard(current);
     return;
   }

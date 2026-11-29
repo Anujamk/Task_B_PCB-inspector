@@ -249,11 +249,20 @@ button, input, select { font: inherit; color: inherit; }
 .field-error { color: var(--missing); font-size: 14px; line-height: 20px; margin: var(--s1) 0 0; }
 
 /* --- Content -------------------------------------------------------------------------------- */
+/* The content fills the window below the header as a column, so the annotation
+   area takes whatever height is left after the title and any banner. */
 .content {
   max-width: 1400px;
   margin: 0 auto;
   padding: var(--s5);
+  height: calc(100vh - 56px);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
 }
+
+.content > [role="tabpanel"]:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#setup-body { flex: 1; min-height: 0; }
 
 .screen-head {
   display: flex;
@@ -321,13 +330,12 @@ button, input, select { font: inherit; color: inherit; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* --- Annotation: canvas takes the remaining width, parts panel fixed at 320px ---------------- */
-/* Height fills the window below the header (56), content padding (2 x 24) and the
-   screen heading (32 + 24), so the whole photo is visible without page scrolling. */
+/* Fills the rest of the content column, so the whole photo is visible without page scrolling. */
 .annotate {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
   gap: var(--s5);
-  height: calc(100vh - 56px - 2 * var(--s5) - 32px - var(--s5));
+  height: 100%;
   min-height: 360px;
 }
 
@@ -354,17 +362,24 @@ button, input, select { font: inherit; color: inherit; }
   display: flex;
   flex-direction: column;
   gap: var(--s2);
-  overflow-y: auto;
+  overflow: hidden;
   min-height: 0;
 }
 
 .parts-panel p { margin: 0; }
 
 .parts-panel__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); }
-.parts-panel__keys { margin-top: auto !important; padding-top: var(--s2); }
 
 /* Parts list row: 40px, name + delete. Selected: inset background + 2px primary left bar. */
-.parts-list { list-style: none; margin: 0 calc(-1 * var(--s4)); padding: 0; }
+/* Only the list scrolls; the heading and the save area stay put. */
+.parts-list {
+  list-style: none;
+  margin: 0 calc(-1 * var(--s4));
+  padding: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
 
 .part-row {
   padding: 0 var(--s4) 0 calc(var(--s4) - 2px);
@@ -403,6 +418,28 @@ button, input, select { font: inherit; color: inherit; }
 
 .btn--icon { width: 40px; padding: 0; flex: none; }
 
+.part-row__warnings li { display: flex; gap: var(--s2); align-items: flex-start; }
+.part-row__warnings .icon { margin-top: 2px; }
+
+/* Save area: pinned to the bottom of the parts panel */
+.save-area {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding-top: var(--s3);
+}
+
+.save-area p { margin: 0; }
+.save-btn { width: 100%; }
+
+/* Progress bar (calibration, done/total) */
+.progress { display: flex; flex-direction: column; gap: var(--s2); }
+.progress__track { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.progress__bar { height: 100%; width: 0; background: var(--primary); transition: width 180ms ease-out; }
+
+.banner__action { margin: -10px 0; } /* 40px button centred on the 20px text line */
+
 /* --- Banners ------------------------------------------------------------------------------- */
 .banner {
   display: flex;
@@ -426,7 +463,7 @@ button, input, select { font: inherit; color: inherit; }
   border-left: 3px solid var(--warn-line);
 }
 
-.banner__body { flex: 1; }
+.banner__body { flex: 1; white-space: pre-line; } /* one line per message */
 
 .banner__close {
   border: 0;
