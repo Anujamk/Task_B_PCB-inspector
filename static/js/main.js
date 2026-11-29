@@ -4,6 +4,7 @@
 import * as api from "./api.js";
 import { createUploadZone } from "./upload.js";
 import { Annotator } from "./canvas.js";
+import { PartsPanel } from "./parts.js";
 
 const state = {
   profiles: [],     // ProfileSummary[] for the dropdown
@@ -226,6 +227,7 @@ function renderUpload(body) {
 // --- Set up screen -------------------------------------------------------------------------------
 
 let annotator = null;  // Annotator for the open board
+let panel = null;      // PartsPanel for the open board
 let setupKey = null;   // which board the Set up body was built for ("new" = upload)
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -257,25 +259,44 @@ function renderAnnotate(body, b) {
         <div class="canvas-host" aria-label="Reference photo. Drag on the photo to draw a box around a part."></div>
         <div class="canvas-status ui secondary">Loading photo…</div>
       </div>
-      <aside class="parts-panel card" aria-label="Parts">
-        <h2 class="section-title">Parts</h2>
-        <p class="ui secondary" id="parts-hint">Drag on the photo to draw a box around each part.</p>
-        <p class="ui muted">Select a box to move or resize it. Delete removes it, Esc deselects.</p>
+      <aside class="parts-panel card" aria-labelledby="parts-title">
+        <div class="parts-panel__head">
+          <h2 class="section-title" id="parts-title">Parts</h2>
+          <span class="num muted" id="parts-count"></span>
+        </div>
+        <p class="ui secondary parts-panel__hint" id="parts-hint">Drag on the photo to draw a box around each part, then name it.</p>
+        <ul class="parts-list" id="parts-list"></ul>
+        <p class="ui muted parts-panel__keys">Select a box to move or resize it. Delete removes it, Esc deselects.</p>
       </aside>
     </div>`;
   const status = body.querySelector(".canvas-status");
+  panel = new PartsPanel(body.querySelector("#parts-list"), {
+    onSelect: (id) => annotator.select(id),
+    onRename: (id, name) => annotator.rename(id, name),
+    onDelete: (id) => annotator.remove(id),
+  });
   annotator = new Annotator(body.querySelector(".canvas-host"), {
     imageUrl: b.display_url,
     imageSize: b.image_size,
     boxes: b.parts,
     onReady: () => status.remove(),
     onError: (msg) => { status.textContent = msg; showError(msg); },
-    onChange: () => {
+    onChange: (boxes) => {
       state.dirty = true;
+      syncPanel(boxes);
       renderSetupHead();
       renderTabs();
     },
+    onSelect: (id) => panel.setSelected(id),
+    onAdd: (id) => panel.focusName(id),
   });
+  syncPanel(annotator.getBoxes());
+}
+
+function syncPanel(boxes) {
+  panel.sync(boxes);
+  $("parts-count").textContent = boxes.length ? String(boxes.length) : "";
+  $("parts-hint").hidden = boxes.length > 0;
 }
 
 function renderSetup() {
@@ -283,6 +304,7 @@ function renderSetup() {
   if (key !== setupKey) {
     annotator?.destroy();
     annotator = null;
+    panel = null;
     setupKey = key;
     const body = $("setup-body");
     body.innerHTML = "";
@@ -330,4 +352,4 @@ refreshProfiles().then(() => {
 });
 
 // Dev hook for the browser checks (tools drive the canvas through it); not used by the app.
-window.__pcb = { state, get annotator() { return annotator; } };
+window.__pcb = { state, get annotator() { return annotator; }, get panel() { return panel; } };

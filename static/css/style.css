@@ -360,6 +360,49 @@ button, input, select { font: inherit; color: inherit; }
 
 .parts-panel p { margin: 0; }
 
+.parts-panel__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); }
+.parts-panel__keys { margin-top: auto !important; padding-top: var(--s2); }
+
+/* Parts list row: 40px, name + delete. Selected: inset background + 2px primary left bar. */
+.parts-list { list-style: none; margin: 0 calc(-1 * var(--s4)); padding: 0; }
+
+.part-row {
+  padding: 0 var(--s4) 0 calc(var(--s4) - 2px);
+  border-left: 2px solid transparent;
+  transition: background-color 120ms ease-out;
+}
+
+.part-row:hover { background: var(--surface-inset); }
+.part-row.is-selected { background: var(--surface-inset); border-left-color: var(--primary); }
+
+.part-row__main { display: flex; align-items: center; gap: var(--s2); }
+
+.part-row__name {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis; /* long names truncate when not being edited; full name in the tooltip */
+  /* Reads as a list row; the input border appears on hover, focus or an error. */
+  border-color: transparent;
+  background: transparent;
+  padding: 0 var(--s2);
+}
+
+.part-row__name:hover, .part-row__name:focus { border-color: var(--border-input); background: var(--surface); }
+.part-row__name[aria-invalid="true"] { border-color: var(--missing); }
+
+.part-row__error { margin: 0 0 var(--s2) var(--s2); }
+
+.part-row__warnings {
+  margin: 0 0 var(--s2) var(--s2);
+  padding: 0;
+  list-style: none;
+  color: var(--warn);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.btn--icon { width: 40px; padding: 0; flex: none; }
+
 /* --- Banners ------------------------------------------------------------------------------- */
 .banner {
   display: flex;
