@@ -333,6 +333,8 @@ function renderAnnotate(body, b) {
     onError: (msg) => { status.textContent = msg; showError(msg); },
     onChange: (boxes) => {
       state.dirty = true;
+      // The low-confidence summary describes the saved boxes; after an edit it may be wrong.
+      if (document.querySelector("#banner-slot .banner--warn")) clearBanner();
       syncPanel(boxes);
       renderSetupHead();
       renderTabs();
@@ -343,13 +345,29 @@ function renderAnnotate(body, b) {
     onView: (view) => { $("canvas-zoom").textContent = `${Math.round(view.scale * 100)}%`; },
   });
   $("canvas-fit").addEventListener("click", () => annotator.fit());
+  calWarnings = {};
   syncPanel(annotator.getBoxes());
   saveInfo = "";
   renderSaveArea();
 }
 
+// Calibration warnings apply to the boxes they were computed for. Kept per name with
+// that box, and shown only while the part still has exactly that name and box:
+// resizing or renaming a part hides its warning until the board is saved again.
+let calWarnings = {};  // name -> {box: [x,y,w,h], warnings: [...]}
+
+function currentWarnings(boxes) {
+  const out = {};
+  for (const b of boxes) {
+    const w = calWarnings[b.name];
+    if (w && w.box.join() === b.box.join()) out[b.name] = w.warnings;
+  }
+  return out;
+}
+
 function syncPanel(boxes) {
   panel.sync(boxes);
+  panel.setWarnings(currentWarnings(boxes));
   $("parts-count").textContent = boxes.length ? String(boxes.length) : "";
   $("parts-hint").hidden = boxes.length > 0;
 }
@@ -415,8 +433,11 @@ function showCalibration(report) {
     return;
   }
   if (st.state !== "ready") return;
-  const byName = Object.fromEntries(report.parts.map((p) => [p.name, p.warnings]));
-  panel.setWarnings(byName);
+  // Calibrated boxes = the saved parts (state.board.parts is refreshed after a save).
+  const savedBox = Object.fromEntries((state.board.parts || []).map((p) => [p.name, p.box]));
+  calWarnings = Object.fromEntries(report.parts.filter((p) => savedBox[p.name])
+    .map((p) => [p.name, { box: savedBox[p.name], warnings: p.warnings }]));
+  panel.setWarnings(currentWarnings(annotator.getBoxes()));
   saveInfo = st.elapsed_s != null ? `Saved · board prepared in ${st.elapsed_s.toFixed(1)} s.` : "Saved.";
   // One banner, one line per message (DESIGN.md warning banner): the one-time
   // recalibration notice and the low-confidence summary can both apply.
