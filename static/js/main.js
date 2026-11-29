@@ -69,6 +69,7 @@ export function clearBanner() {
 /** Why Inspect is locked, or "" when it is open (DESIGN.md: saved, calibrated, nothing unsaved). */
 function inspectLockReason() {
   if (!state.board) return "Choose or create a board first";
+  if (saving) return "Preparing board"; // edits count as unsaved until the save finishes
   if (state.dirty || state.board.n_parts === 0) return "Save parts first";
   if (state.board.calibration_state === "running") return "Preparing board";
   if (state.board.calibration_state !== "ready") return "Save parts first";
@@ -82,6 +83,7 @@ function renderTabs() {
   const inspect = $("tab-inspect");
   inspect.setAttribute("aria-disabled", reason ? "true" : "false");
   $("inspect-reason").textContent = reason;
+  inspect.title = reason; // the visible reason is hidden in narrow windows (style.css)
   if (reason && state.tab === "inspect") state.tab = "setup";
   for (const tab of document.querySelectorAll(".tab")) {
     const active = tab.dataset.tab === state.tab;
@@ -349,8 +351,7 @@ function renderAnnotate(body, b) {
         <p class="ui secondary parts-panel__hint" id="parts-hint">Drag on the photo to draw a box around each part, then name it.</p>
         <ul class="parts-list" id="parts-list"></ul>
         <div class="save-area">
-          <p class="ui muted parts-panel__keys">Select a box to move or resize it. Delete removes it, Esc deselects.
-            Scroll to zoom; hold Space and drag to pan.</p>
+          <p class="ui muted parts-panel__keys">Delete removes · Esc deselects · Scroll zooms · Space + drag pans</p>
           <div class="progress" id="save-progress" hidden>
             <div class="progress__track" role="progressbar" aria-label="Preparing board" aria-valuemin="0">
               <div class="progress__bar"></div>
@@ -536,6 +537,7 @@ async function saveBoard() {
   annotator.select(null);
   saving = true;
   setBusy(true);
+  renderTabs();
   showProgress({ done: 0, total: parts.length });
   const stop = pollProgress(pid, (p) => {
     const pr = p.calibration.status.progress;
@@ -552,6 +554,7 @@ async function saveBoard() {
       return;
     }
     setBusy(false);
+    renderTabs(); // back to "Save parts first"
     // Boxes stay as they are (still unsaved). Retry sends the same request again, but only
     // when the server was unreachable or failed itself: a refused box would be refused again.
     showError(`Couldn't save the board. ${err.message}`,
@@ -613,7 +616,7 @@ function renderSetup() {
 
 // --- Inspect screen --------------------------------------------------------------------------------
 
-const inspect = new InspectScreen($("inspect-body"), $("inspect-sub"), {
+const inspect = new InspectScreen($("inspect-body"), $("inspect-sub"), $("inspect-actions"), {
   setBusy,
   showError,
   showWarning,

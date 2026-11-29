@@ -43,14 +43,16 @@ function rejectedPhotos(files, detail) {
 
 export class InspectScreen {
   /**
-   * body: element the screen renders into; sub: the line under the page title.
+   * body: element the screen renders into; sub: the board line beside the page title;
+   * actions: beside it, holds "Check more photos" while results are shown.
    * hooks: setBusy(on) locks the rest of the app while a check runs;
    * showError(message, action), showWarning(message), clearBanner();
    * boardGone() closes a board that was deleted while open.
    */
-  constructor(body, sub, hooks) {
+  constructor(body, sub, actions, hooks) {
     this.body = body;
     this.sub = sub;
+    this.actions = actions;
     this.hooks = hooks;
     this.board = null;
     this.picked = [];     // File[] waiting to be checked
@@ -84,13 +86,16 @@ export class InspectScreen {
 
   renderHead() {
     const b = this.board;
-    this.sub.textContent = b ? `${b.name} · ${plural(b.n_parts, "part", "parts")}` : "";
+    const checked = this.results ? ` · ${plural(this.results.photos.length, "photo", "photos")} checked` : "";
+    this.sub.textContent = b ? `${b.name} · ${plural(b.n_parts, "part", "parts")}${checked}` : "";
     this.sub.title = b ? b.name : "";
   }
 
   show() {
     this.zone = null;
     this.body.innerHTML = "";
+    this.actions.innerHTML = "";
+    this.renderHead();
     if (this.results) this.renderResults();
     else this.renderPicker();
   }
@@ -243,27 +248,31 @@ export class InspectScreen {
     this.results = { boardId, files, photos: res.photos, urls: files.map((f) => URL.createObjectURL(f)) };
     this.show();
     if (res.notice) this.hooks.showWarning(`${res.notice}.`);
-    this.body.querySelector("#check-more")?.focus();
+    this.actions.querySelector("#check-more")?.focus();
   }
 
   // --- Results: up to 3 equal columns, one card per photo ------------------------------------------
 
   renderResults() {
-    const head = document.createElement("div");
-    head.className = "results-head";
-    head.innerHTML = `<p class="ui secondary"></p>
-      <button class="btn" id="check-more" type="button">Check more photos</button>`;
-    head.querySelector("p").textContent = `${plural(this.results.photos.length, "photo", "photos")} checked`;
-    head.querySelector("button").addEventListener("click", () => {
+    // "Check more photos" sits on the title line (with "N photos checked" in the board
+    // line), so the result cards start higher: at 1366x768 with 125% scaling every
+    // pixel of height counts.
+    const more = document.createElement("button");
+    more.className = "btn";
+    more.id = "check-more";
+    more.type = "button";
+    more.textContent = "Check more photos";
+    more.addEventListener("click", () => {
       this.clearResults();
       this.hooks.clearBanner();
       this.show();
       this.zone?.el.focus();
     });
+    this.actions.append(more);
     const grid = document.createElement("div");
     grid.className = "results";
     grid.style.setProperty("--cols", String(this.results.photos.length));
     this.results.photos.forEach((photo, i) => grid.append(resultCard(photo, this.results.urls[i])));
-    this.body.append(head, grid);
+    this.body.append(grid);
   }
 }

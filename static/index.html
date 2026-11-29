@@ -70,7 +70,11 @@
     <section id="screen-inspect" role="tabpanel" aria-labelledby="tab-inspect" hidden>
       <div class="screen-head">
         <h1 class="page-title">Inspect</h1>
-        <p class="ui secondary" id="inspect-sub"></p>
+        <!-- Board name and, after a check, "N photos checked" + "Check more photos" (one line, saves height) -->
+        <div class="screen-head__side">
+          <p class="ui secondary" id="inspect-sub"></p>
+          <div id="inspect-actions"></div>
+        </div>
       </div>
       <div id="inspect-body"></div>
     </section>

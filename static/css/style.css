@@ -191,6 +191,16 @@ button, input, select { font: inherit; color: inherit; }
   white-space: nowrap;
 }
 
+/* Narrow windows (1366 px at 125% scaling leaves ~1093 px): the reason would run under the
+   board dropdown. Keep the lock icon; the reason stays as the tab's tooltip and is still
+   read out (aria-describedby), and Set up shows it beside the Save button. */
+@media (max-width: 1279px) {
+  .tab__reason {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap;
+  }
+}
+
 /* --- Buttons (40px, r-control, UI 500, 16px side padding) --------------------------------- */
 .btn {
   display: inline-flex;
@@ -250,11 +260,12 @@ button, input, select { font: inherit; color: inherit; }
 
 /* --- Content -------------------------------------------------------------------------------- */
 /* The content fills the window below the header as a column, so the annotation
-   area takes whatever height is left after the title and any banner. */
+   area takes whatever height is left after the title and any banner.
+   It spans the full window width, so its scrollbar sits at the window edge and the wheel
+   scrolls over the side margins too; the side padding centres a 1352 px column (1400 px
+   minus 24 px each side, matching the header). */
 .content {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: var(--s5);
+  padding: var(--s5) max(var(--s5), calc((100% - 1352px) / 2));
   height: calc(100vh - 56px);
   display: flex;
   flex-direction: column;
@@ -274,6 +285,10 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 .screen-head p { margin: 0; white-space: nowrap; }
+#screen-inspect .screen-head { align-items: center; min-height: 40px; }
+.screen-head__side { display: flex; align-items: center; gap: var(--s4); min-width: 0; }
+.screen-head__side p { overflow: hidden; text-overflow: ellipsis; }
+#inspect-actions:empty { display: none; }
 .screen-head .page-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .card {
@@ -514,16 +529,6 @@ button, input, select { font: inherit; color: inherit; }
 .inspect-actions p { margin: 0; }
 
 /* --- Inspect: results (up to 3 equal columns) ------------------------------------------------- */
-.results-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s4);
-  margin-bottom: var(--s4);
-}
-
-.results-head p { margin: 0; }
-
 .results {
   display: grid;
   grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
@@ -550,7 +555,10 @@ button, input, select { font: inherit; color: inherit; }
 /* Photo: keeps its aspect ratio, never cropped or stretched; boxes are a layer on top */
 .result-photo { margin: 0; display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
 .result-photo__frame { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; }
-.result-photo__frame img { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; }
+/* Card photos are an overview: capped at 40% of the window height (max 360 px) so the
+   verdict, any warning and the photo fit a 1366x768 laptop window together. The full-size
+   view opens on click (4.4.2). */
+.result-photo__frame img { display: block; max-width: 100%; max-height: min(40vh, 360px); width: auto; height: auto; }
 .result-photo__boxes { position: absolute; inset: 0; }
 .result-photo__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-photo__note { margin: 0; color: var(--warn); }
@@ -577,7 +585,7 @@ button, input, select { font: inherit; color: inherit; }
 .result-details__chevron { transition: transform 180ms ease-out; }
 .result-details[open] .result-details__chevron { transform: rotate(90deg); }
 
-.result-details__scroll { overflow-x: auto; padding: 0 var(--s4) var(--s4); }
+.result-details__scroll { overflow-x: auto; padding: 0 var(--s4) var(--s4); container-type: inline-size; }
 
 .details-table { width: 100%; border-collapse: collapse; }
 .details-table th, .details-table td {
@@ -596,6 +604,12 @@ button, input, select { font: inherit; color: inherit; }
 .details-table tr.is-missing td:nth-child(2) { color: var(--missing); font-weight: 500; }
 .details-table .over { color: var(--missing); font-weight: 600; }
 .details-table__warn { color: var(--warn); vertical-align: -2px; }
+
+/* Narrow cards (3 columns at 125% scaling, ~300 px for the table): tighter column gaps so
+   the last column (Trigger) isn't cut off at the card edge. */
+@container (max-width: 340px) {
+  .details-table th, .details-table td { padding-left: var(--s1); padding-right: var(--s1); }
+}
 
 /* Boxes on photos (DESIGN.md section 6). Every box has a white outer stroke, 1.5px each
    side of the coloured stroke, so it shows on a green board. Widths are screen px. */
