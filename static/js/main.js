@@ -154,6 +154,7 @@ async function refreshProfiles(retry = refreshProfiles) {
       api.canRetry(err) ? { label: "Retry", onClick: () => retry() } : null);
   }
   renderBoardSelect();
+  renderSetupHead(); // the empty-state sentence depends on whether boards exist
   return ok;
 }
 
@@ -317,7 +318,10 @@ function renderSetupHead() {
   if (!state.board) {
     title.textContent = "Set up a board";
     title.removeAttribute("title");
-    sub.textContent = "";
+    // Empty state (DESIGN.md): one sentence on what to do; the upload zone is the action.
+    sub.textContent = state.profiles.length
+      ? "Upload a photo of a new board, or choose a saved board at the top right."
+      : "Upload a photo of a good board, draw a box around each part, then check test photos.";
     return;
   }
   const b = state.board;

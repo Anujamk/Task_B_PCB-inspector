@@ -93,6 +93,19 @@ def parts_to_dict(parts: PartsFile) -> dict:
 
 # --- Store --------------------------------------------------------------------------------
 
+def board_name(name: str | None, filename: str, pid: str) -> str:
+    """The typed name, else the photo's file name, else the id; at most 100 characters.
+
+    Each candidate is stripped *before* falling back, so a name of only spaces
+    falls back to the file name instead of being saved as an empty name.
+    """
+    for candidate in (name, Path(filename).stem, pid):
+        cleaned = (candidate or "").strip()[:100].strip()
+        if cleaned:
+            return cleaned
+    return pid
+
+
 class ProfileStore:
     def __init__(self, root: Path) -> None:
         self.root = Path(root)
@@ -119,7 +132,7 @@ class ProfileStore:
         write_atomic(d / ref_name, data)
         display, scale = make_display_copy(img.image)
         write_atomic(d / "display.jpg", encode_jpeg(display))
-        meta = ProfileMeta(id=pid, name=(name or Path(filename).stem or pid).strip()[:100],
+        meta = ProfileMeta(id=pid, name=board_name(name, filename, pid),
                            created_at=datetime.now(timezone.utc).replace(microsecond=0), reference=ref_name,
                            image_size=(img.width, img.height), display_size=(display.shape[1], display.shape[0]),
                            display_scale=scale)

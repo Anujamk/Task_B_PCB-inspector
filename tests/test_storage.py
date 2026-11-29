@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 import pytest
 
-from app.storage import ProfileNotFound, ProfileStore, UploadError, load_upload
+from app.storage import ProfileNotFound, ProfileStore, UploadError, board_name, load_upload
 from cv import config
 from cv.calibrate import calibrate
 from cv.regions import PartsFile, load_parts
@@ -43,6 +43,23 @@ def test_exif_rotated_jpeg_is_stored_as_is_but_loads_upright(store) -> None:
     assert (store.root / meta.id / "reference.jpg").read_bytes() == data
     assert store.reference(meta.id).shape[:2] == (200, 100)
     assert meta.name == "phone"
+
+
+@pytest.mark.parametrize(("name", "filename", "want"), [
+    ("Board 1", "x.jpg", "Board 1"),
+    ("  Board 1  ", "x.jpg", "Board 1"),
+    ("   ", "front side.jpg", "front side"),     # spaces only: fall back to the file name (was "")
+    (None, "front side.jpg", "front side"),
+    ("", "   .jpg", "ab12cd34"),                  # nothing usable anywhere: the id
+    ("A" * 99 + " B", "x.jpg", "A" * 99),          # cut to 100, no trailing space left
+])
+def test_board_name_strips_before_falling_back(name, filename, want) -> None:
+    assert board_name(name, filename, "ab12cd34") == want
+
+
+def test_whitespace_name_saved_as_file_name(store) -> None:
+    meta = store.create((BOARD / "reference.webp").read_bytes(), name="   ", filename="front side.webp")
+    assert meta.name == "front side" and store.meta(meta.id).name == "front side"
 
 
 def test_list_newest_first_and_skips_junk(store) -> None:
