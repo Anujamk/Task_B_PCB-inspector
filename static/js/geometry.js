@@ -107,3 +107,17 @@ export function toApiBox(b) {
 export function fromApiBox([x, y, w, h]) {
   return { x, y, w, h };
 }
+
+/**
+ * Result box [x, y, w, h] in test-photo px as CSS percentages of the photo
+ * ({left, top, width, height}), clipped to the photo. A box from the inverse
+ * alignment can poke past the edge; null when nothing of it is inside.
+ * Percentages let the box scale with the photo at any displayed size, so
+ * nothing has to be recomputed when the window is resized.
+ */
+export function boxPercent([x, y, w, h], W, H) {
+  const x0 = clamp(x, 0, W), y0 = clamp(y, 0, H);
+  const x1 = clamp(x + w, 0, W), y1 = clamp(y + h, 0, H);
+  if (x1 <= x0 || y1 <= y0) return null;
+  return { left: (100 * x0) / W, top: (100 * y0) / H, width: (100 * (x1 - x0)) / W, height: (100 * (y1 - y0)) / H };
+}

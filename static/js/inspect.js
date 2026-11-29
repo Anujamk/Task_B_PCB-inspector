@@ -5,6 +5,7 @@
 
 import * as api from "./api.js";
 import { createUploadZone, LIMITS } from "./upload.js";
+import { resultCard } from "./results.js";
 
 const ICON_PHOTO = `<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
   <rect x="2.25" y="3.25" width="11.5" height="9.5" rx="1"/><path d="M2.5 11l3.5-3.5 3 3 1.5-1.5 3 3"/></svg>`;
@@ -50,8 +51,14 @@ export class InspectScreen {
   /** Forget chosen photos and results (board changed or saved again). */
   reset() {
     this.picked = [];
-    this.results = null;
+    this.clearResults();
     this.show();
+  }
+
+  /** Drop the results and free the photos' object URLs. */
+  clearResults() {
+    for (const url of this.results?.urls ?? []) URL.revokeObjectURL(url);
+    this.results = null;
   }
 
   renderHead() {
@@ -178,13 +185,15 @@ export class InspectScreen {
     this.hooks.setBusy(false);
     if (this.board?.id !== boardId) return; // board changed meanwhile: these results don't belong here
     this.picked = [];
-    this.results = { boardId, files, photos: res.photos };
+    // The photo is shown from the user's own file (no second upload); the browser
+    // applies EXIF rotation itself, like the server.
+    this.results = { boardId, files, photos: res.photos, urls: files.map((f) => URL.createObjectURL(f)) };
     this.show();
     if (res.notice) this.hooks.showWarning(`${res.notice}.`);
     this.body.querySelector("#check-more")?.focus();
   }
 
-  // --- Results (step 4.2.1: plain text; cards and boxes come in 4.2.2) ---------------------------
+  // --- Results: up to 3 equal columns, one card per photo ------------------------------------------
 
   renderResults() {
     const head = document.createElement("div");
@@ -193,40 +202,15 @@ export class InspectScreen {
       <button class="btn" id="check-more" type="button">Check more photos</button>`;
     head.querySelector("p").textContent = `${plural(this.results.photos.length, "photo", "photos")} checked`;
     head.querySelector("button").addEventListener("click", () => {
-      this.results = null;
+      this.clearResults();
       this.hooks.clearBanner();
       this.show();
       this.zone?.el.focus();
     });
     const grid = document.createElement("div");
     grid.className = "results";
-    for (const photo of this.results.photos) grid.append(this.textResult(photo));
+    grid.style.setProperty("--cols", String(this.results.photos.length));
+    this.results.photos.forEach((photo, i) => grid.append(resultCard(photo, this.results.urls[i])));
     this.body.append(head, grid);
-  }
-
-  textResult(p) {
-    const card = document.createElement("article");
-    card.className = "card result-text";
-    const verdict = p.verdict === "OK" ? (p.results_trustworthy ? "OK" : "OK, check photo")
-      : `${p.missing.length} missing: ${p.missing.join(", ")}`;
-    const lines = [
-      ["Photo", p.filename],
-      ["Verdict", verdict],
-      ["Display", `${p.display}${p.results_trustworthy ? "" : " · not trustworthy"}`],
-      ...p.caveats.map((c) => [c.severity === "high" ? "Caveat (high)" : "Caveat", c.message]),
-    ];
-    const dl = document.createElement("dl");
-    for (const [k, v] of lines) {
-      const dt = document.createElement("dt");
-      dt.className = "ui muted";
-      dt.textContent = k;
-      const dd = document.createElement("dd");
-      dd.className = "ui";
-      dd.textContent = v;
-      dl.append(dt, dd);
-    }
-    card.append(dl);
-    card.dataset.verdict = p.verdict;
-    return card;
   }
 }

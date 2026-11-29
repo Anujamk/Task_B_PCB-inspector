@@ -493,13 +493,88 @@ button, input, select { font: inherit; color: inherit; }
 
 .results {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
   gap: var(--s5);
   align-items: start;
 }
 
-.result-text dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: var(--s1) var(--s3); }
-.result-text dd { margin: 0; overflow-wrap: anywhere; }
+/* Result card: verdict block, warning banner, photo with boxes, file name (16px gaps) */
+.result { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+
+/* Verdict block: full card width, status background and text, icon plus word */
+.verdict { padding: var(--s3) var(--s4); border-radius: var(--r-control); }
+.verdict__head { display: flex; align-items: center; gap: var(--s2); }
+.verdict__word { font-size: 48px; line-height: 56px; font-weight: 600; letter-spacing: -0.04em; }
+.verdict__names { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; overflow-wrap: anywhere; }
+.verdict--ok      { background: var(--ok-bg);      color: var(--ok); }
+.verdict--missing { background: var(--missing-bg); color: var(--missing); }
+.verdict--warn    { background: var(--warn-bg);    color: var(--warn); }
+
+.result-banner { margin: 0; }
+.result-banner__list { margin: 0; padding: 0; list-style: none; flex: 1; }
+.result-banner__list .is-high { font-weight: 500; }
+
+/* Photo: keeps its aspect ratio, never cropped or stretched; boxes are a layer on top */
+.result-photo { margin: 0; display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.result-photo__frame { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; }
+.result-photo__frame img { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; }
+.result-photo__boxes { position: absolute; inset: 0; }
+.result-photo__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result-photo__note { margin: 0; color: var(--warn); }
+
+/* Boxes on photos (DESIGN.md section 6). Every box has a white outer stroke, 1.5px each
+   side of the coloured stroke, so it shows on a green board. Widths are screen px. */
+.pbox {
+  position: absolute;
+  border: 2px solid var(--primary);
+  box-shadow: 0 0 0 1.5px var(--surface), inset 0 0 0 1.5px var(--surface);
+  z-index: 1;
+}
+
+.pbox--present { border-color: var(--ok); }
+.pbox--unreliable { border: 2px dashed var(--warn-line); }
+.pbox--missing {
+  border: 4px solid var(--missing);
+  background: color-mix(in srgb, var(--missing) 15%, transparent);
+  z-index: 3; /* missing boxes and their labels draw on top of everything */
+}
+
+/* Untrustworthy photo: boxes muted and dashed, so nothing reads as a confident result */
+.pbox.is-muted { border-style: dashed; opacity: 0.75; }
+
+.pbox__cross { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.pbox__cross path { fill: none; vector-effect: non-scaling-stroke; }
+.pbox__cross-halo { stroke: var(--surface); stroke-width: 5px; }
+.pbox__cross-line { stroke: var(--missing); stroke-width: 2px; }
+
+/* Label: chip above the box; inside it if it would leave the photo at the top */
+.pbox__label {
+  position: absolute;
+  left: 0; /* set in px by layoutLabels() so the label stays inside the photo */
+  bottom: calc(100% + 3px);
+  padding: 0 var(--s2);
+  border-radius: var(--r-control) var(--r-control) var(--r-control) 0;
+  box-shadow: 0 0 0 1px var(--surface);
+  color: var(--on-dark);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.pbox.label-inside .pbox__label { bottom: auto; top: 0; border-radius: 0 0 var(--r-control) 0; }
+
+.pbox--missing .pbox__label { background: var(--missing); }
+.pbox--present .pbox__label { background: var(--ok); }
+.pbox--unreliable .pbox__label { background: var(--warn); white-space: normal; width: max-content; }
+
+/* Present and unreliable labels show on hover only; missing labels always */
+.pbox--present .pbox__label, .pbox--unreliable .pbox__label { visibility: hidden; }
+.pbox--present:hover, .pbox--unreliable:hover { z-index: 2; }
+.pbox--present:hover .pbox__label, .pbox--unreliable:hover .pbox__label { visibility: visible; }
 
 .banner__action { margin: -10px 0; } /* 40px button centred on the 20px text line */
 
