@@ -73,11 +73,29 @@ def test_health_and_index(client) -> None:
 
 
 def test_frontend_loads_nothing_from_the_network() -> None:
-    """Offline rule: no external src/href/url() in our HTML and CSS (vendor licence comments aside)."""
-    for f in [STATIC_DIR / "index.html", *STATIC_DIR.glob("css/*.css")]:
+    """Offline rule: no external URLs in our HTML, CSS and JS (vendored Konva and licence files aside)."""
+    for f in [STATIC_DIR / "index.html", *STATIC_DIR.glob("css/*.css"), *STATIC_DIR.glob("js/*.js")]:
         text = f.read_text(encoding="utf-8")
         assert not re.search(r"""(src|href)\s*=\s*["']?\s*(https?:)?//""", text, re.I), f
         assert not re.search(r"url\(\s*['\"]?(https?:)?//", text, re.I), f
+        assert not re.search(r"""(fetch|import)\s*\(?\s*["'`](https?:)?//""", text, re.I), f
+        assert not re.search(r"""from\s+["'](https?:)?//""", text, re.I), f
+
+
+def test_static_files_have_browser_mime_types(client) -> None:
+    """ES modules only run with a JavaScript MIME type (Windows registry can say text/plain)."""
+    expected = {"/static/js/main.js": "text/javascript", "/static/css/style.css": "text/css",
+                "/static/fonts/Geist-Variable.woff2": "font/woff2",
+                "/static/vendor/konva.min.js": "text/javascript"}
+    for url, mime in expected.items():
+        r = client.get(url)
+        assert r.status_code == 200 and r.headers["content-type"].split(";")[0] == mime, url
+
+
+def test_index_references_only_existing_local_files(client) -> None:
+    html = client.get("/").text
+    for ref in re.findall(r"""(?:src|href)="(/static/[^"]+)\"""", html):
+        assert client.get(ref).status_code == 200, ref
 
 
 def test_docs_are_off_by_default(client) -> None:

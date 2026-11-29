@@ -14,6 +14,7 @@ pool, so a 6-16 s calibration or an inspect does not block other requests
 
 from __future__ import annotations
 
+import mimetypes
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -43,6 +44,13 @@ from cv.regions import Part, PartsError, PartsFile
 ROOT_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = ROOT_DIR / "static"
 PROFILES_DIR = ROOT_DIR / "profiles"
+
+# On Windows, Python's mimetypes reads the registry, and some installs map .js to
+# text/plain; browsers then refuse to run <script type="module">. Set the types
+# the frontend needs explicitly, so the app works on any machine.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("font/woff2", ".woff2")
 
 
 class ApiError(Exception):

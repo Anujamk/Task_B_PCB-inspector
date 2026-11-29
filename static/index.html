@@ -4,15 +4,70 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PCB Inspector</title>
+  <link rel="preload" href="/static/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
-  <main>
-    <h1>PCB Inspector</h1>
-    <p id="status">Loading…</p>
-    <div id="stage"></div>
+  <header class="app-header">
+    <div class="app-header__inner">
+      <div class="brand">
+        <svg class="icon-20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="3.5" y="3.5" width="13" height="13" rx="1.5"/>
+          <rect x="7" y="7" width="6" height="6"/>
+          <path d="M7 1.5v2M10 1.5v2M13 1.5v2M7 16.5v2M10 16.5v2M13 16.5v2M1.5 7h2M1.5 10h2M1.5 13h2M16.5 7h2M16.5 10h2M16.5 13h2"/>
+        </svg>
+        PCB Inspector
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="Steps">
+        <button class="tab" role="tab" id="tab-setup" aria-controls="screen-setup" aria-selected="true" data-tab="setup">
+          <span class="tab__num" aria-hidden="true">1</span> Set up
+        </button>
+        <button class="tab" role="tab" id="tab-inspect" aria-controls="screen-inspect" aria-selected="false" data-tab="inspect"
+                aria-describedby="inspect-reason">
+          <span class="tab__num" aria-hidden="true">2</span> Inspect
+          <svg class="icon tab__lock" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <rect x="3.25" y="7.25" width="9.5" height="6.5" rx="1"/><path d="M5.5 7.25V5a2.5 2.5 0 0 1 5 0v2.25"/>
+          </svg>
+          <span class="tab__reason" id="inspect-reason"></span>
+        </button>
+      </nav>
+
+      <div class="board-controls">
+        <label class="visually-hidden" for="board-select">Saved board</label>
+        <select class="select" id="board-select"></select>
+        <button class="btn" id="new-board" type="button">
+          <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M8 3v10M3 8h10"/>
+          </svg>
+          New board
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="content">
+    <div id="banner-slot" aria-live="polite"></div>
+
+    <section id="screen-setup" role="tabpanel" aria-labelledby="tab-setup">
+      <div class="screen-head">
+        <h1 class="page-title" id="setup-title">Set up a board</h1>
+        <p class="ui secondary" id="setup-sub"></p>
+      </div>
+      <div class="card" id="setup-body"></div>
+    </section>
+
+    <section id="screen-inspect" role="tabpanel" aria-labelledby="tab-inspect" hidden>
+      <div class="screen-head">
+        <h1 class="page-title">Inspect</h1>
+      </div>
+      <div class="card">
+        <div class="empty"><p>Inspection comes in the next step.</p></div>
+      </div>
+    </section>
   </main>
+
   <script src="/static/vendor/konva.min.js"></script>
-  <script src="/static/js/main.js"></script>
+  <script type="module" src="/static/js/main.js"></script>
 </body>
 </html>

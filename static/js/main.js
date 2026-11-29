@@ -1,18 +1,229 @@
-// Step 0.2 smoke test: proves the local Konva copy loads and can draw.
-(function () {
-  const status = document.getElementById("status");
-  if (typeof Konva === "undefined") {
-    status.textContent = "Konva failed to load from /static/vendor/.";
+// App shell: state, tabs, board dropdown, "New board".
+// Screens render from `state`; later steps add the upload, canvas and parts panel.
+
+import * as api from "./api.js";
+
+const state = {
+  profiles: [],     // ProfileSummary[] for the dropdown
+  board: null,      // Profile currently open, or null for "new board"
+  dirty: false,     // unsaved box changes (set by the annotation screen)
+  tab: "setup",
+};
+
+const $ = (id) => document.getElementById(id);
+
+// --- Banners -------------------------------------------------------------------------------
+
+const ICON_ERROR = `<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+  <circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v4M8 10.75v.5"/></svg>`;
+
+export function showError(message) {
+  const slot = $("banner-slot");
+  slot.innerHTML = "";
+  const div = document.createElement("div");
+  div.className = "banner banner--error";
+  div.setAttribute("role", "alert");
+  div.innerHTML = `${ICON_ERROR}<div class="banner__body"></div>
+    <button class="banner__close" type="button" aria-label="Dismiss">
+      <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+    </button>`;
+  div.querySelector(".banner__body").textContent = message;
+  div.querySelector(".banner__close").addEventListener("click", clearBanner);
+  slot.append(div);
+}
+
+export function clearBanner() {
+  $("banner-slot").innerHTML = "";
+}
+
+// --- Inspect lock ----------------------------------------------------------------------------
+
+/** Why Inspect is locked, or "" when it is open (DESIGN.md: saved, calibrated, nothing unsaved). */
+function inspectLockReason() {
+  if (!state.board) return "Choose or create a board first";
+  if (state.dirty || state.board.n_parts === 0) return "Save parts first";
+  if (state.board.calibration_state === "running") return "Preparing board";
+  if (state.board.calibration_state !== "ready") return "Save parts first";
+  return "";
+}
+
+// --- Tabs ------------------------------------------------------------------------------------
+
+function renderTabs() {
+  const reason = inspectLockReason();
+  const inspect = $("tab-inspect");
+  inspect.setAttribute("aria-disabled", reason ? "true" : "false");
+  $("inspect-reason").textContent = reason;
+  if (reason && state.tab === "inspect") state.tab = "setup";
+  for (const tab of document.querySelectorAll(".tab")) {
+    const active = tab.dataset.tab === state.tab;
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+    $(tab.getAttribute("aria-controls")).hidden = !active;
+  }
+}
+
+function selectTab(name) {
+  if (name === "inspect" && inspectLockReason()) return;
+  state.tab = name;
+  renderTabs();
+}
+
+function setupTabs() {
+  const tabs = [...document.querySelectorAll(".tab")];
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => selectTab(tab.dataset.tab));
+    // Arrow keys move between tabs (WAI-ARIA tabs pattern); a locked tab is skipped.
+    tab.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const i = tabs.indexOf(tab);
+      const next = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+      if (next.getAttribute("aria-disabled") === "true") return;
+      selectTab(next.dataset.tab);
+      next.focus();
+    });
+  }
+}
+
+// --- Board dropdown ----------------------------------------------------------------------------
+
+function boardLabel(p) {
+  const parts = p.n_parts === 1 ? "1 part" : `${p.n_parts} parts`;
+  return `${p.name} · ${parts}`;
+}
+
+function renderBoardSelect() {
+  const sel = $("board-select");
+  sel.innerHTML = "";
+  const placeholder = new Option(state.profiles.length ? "Choose a saved board" : "No saved boards yet", "");
+  placeholder.disabled = true;
+  sel.append(placeholder);
+  for (const p of state.profiles) {
+    const opt = new Option(boardLabel(p), p.id);
+    opt.title = p.name;
+    sel.append(opt);
+  }
+  sel.value = state.board ? state.board.id : "";
+  sel.disabled = state.profiles.length === 0;
+}
+
+async function refreshProfiles() {
+  try {
+    state.profiles = await api.listProfiles();
+  } catch (err) {
+    state.profiles = [];
+    showError(`Couldn't load saved boards. ${err.message}`);
+  }
+  renderBoardSelect();
+}
+
+/** Ask before throwing away unsaved boxes. */
+function confirmDiscard() {
+  return !state.dirty || window.confirm("You have unsaved parts on this board. Discard them?");
+}
+
+async function openBoard(id) {
+  clearBanner();
+  try {
+    state.board = await api.getProfile(id);
+  } catch (err) {
+    showError(`Couldn't open that board. ${err.message}`);
+    if (hashBoard() === id) setHashBoard(null);
+    renderBoardSelect();
     return;
   }
+  state.dirty = false;
+  // Until the Inspect screen exists (step 4.2) every board opens on Set up.
+  state.tab = "setup";
+  setHashBoard(id);
+  render();
+}
 
-  const stage = new Konva.Stage({ container: "stage", width: 320, height: 160 });
-  const layer = new Konva.Layer();
-  layer.add(new Konva.Rect({
-    x: 40, y: 30, width: 120, height: 80,
-    stroke: "#2e7d32", strokeWidth: 3, draggable: true,
-  }));
-  stage.add(layer);
+function newBoard() {
+  if (!confirmDiscard()) return;
+  clearBanner();
+  state.board = null;
+  state.dirty = false;
+  state.tab = "setup";
+  setHashBoard(null);
+  render();
+}
 
-  status.textContent = `Konva v${Konva.version} loaded locally. Drag the box.`;
-})();
+// The open board's id lives in the URL hash (#b=<id>), so a refresh reopens it.
+function hashBoard() {
+  const m = /^#b=([0-9a-f]{8})$/.exec(location.hash);
+  return m ? m[1] : null;
+}
+
+function setHashBoard(id) {
+  history.replaceState(null, "", id ? `#b=${id}` : location.pathname);
+}
+
+function setupBoardControls() {
+  const sel = $("board-select");
+  sel.addEventListener("change", () => {
+    const id = sel.value;
+    if (!confirmDiscard()) {
+      sel.value = state.board ? state.board.id : "";
+      return;
+    }
+    openBoard(id);
+  });
+  $("new-board").addEventListener("click", newBoard);
+}
+
+// --- Set up screen (placeholder content until steps 2-5) -------------------------------------
+
+function renderSetup() {
+  const title = $("setup-title");
+  const sub = $("setup-sub");
+  const body = $("setup-body");
+  body.innerHTML = "";
+  if (!state.board) {
+    title.textContent = "Set up a board";
+    sub.textContent = "";
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.innerHTML = "<p>Upload a photo of a good board, then draw a box around each part.</p>";
+    body.append(empty);
+    return;
+  }
+  const b = state.board;
+  title.textContent = b.name;
+  title.title = b.name;
+  sub.innerHTML = "";
+  const size = document.createElement("span");
+  size.className = "num";
+  size.textContent = `${b.image_size[0]} × ${b.image_size[1]} px`;
+  sub.append(size, ` · ${b.n_parts === 1 ? "1 part" : `${b.n_parts} parts`}`);
+  const empty = document.createElement("div");
+  empty.className = "empty";
+  empty.innerHTML = "<p>The annotation canvas comes in the next steps.</p>";
+  body.append(empty);
+}
+
+function render() {
+  renderBoardSelect();
+  renderSetup();
+  renderTabs();
+}
+
+// --- Start -------------------------------------------------------------------------------------
+
+window.addEventListener("beforeunload", (e) => {
+  if (state.dirty) {
+    e.preventDefault();
+    e.returnValue = ""; // required by some browsers to show the prompt
+  }
+});
+
+setupTabs();
+setupBoardControls();
+render();
+refreshProfiles().then(() => {
+  const id = hashBoard();
+  if (id) openBoard(id);
+});
+
+// Exposed for the next steps (upload, canvas) and for debugging in the console.
+export { state, render, refreshProfiles, openBoard };
