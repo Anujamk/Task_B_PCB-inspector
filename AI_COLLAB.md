@@ -178,3 +178,11 @@ AI: The 3° rotation is never NOT_INSPECTED under the AND rule; with few parts t
 Me: No NOT_INSPECTED verdict. Remove it entirely. Every photo gets OK or MISSING with the per-part results.
 
 
+## DECISION 11:
+AI suggested: a full feature-based alignment step: an experiment tool comparing detectors (ORB, SIFT, AKAZE via an extra package), ECC refinement after the homography, and a new caveat code for parts outside the photo.
+I decided: implement the homography only, with no ECC and no separate experiment. A rejected fit falls back to resize-only and gets a new warning caveat (`alignment_fallback`). A part outside the photo reuses the existing HIGH "camera moved" caveat, which names the part. Testing uses synthetic camera moves, because I couldn't take real photos. (No extra package was added, so only ORB and SIFT are available. SIFT is the default.)
+Why: the per-part search already absorbs the few pixels left after a homography, so ECC would add time and code for little gain. "Camera moved" already tells the user to retake the photo.
+Evidence: on 40 photos × 11 parts under 5 synthetic camera moves (shift, up to 8° rotation, 0.8× zoom, tilt), every verdict was right, except one part rotated partly out of the frame, which was flagged. Resize-only got 0 of 40. Corners were recovered within 0.13 px with SIFT and 0.39 px with ORB.
+Also found: warping a photo that hadn't moved only blurred it. So when the fit moves the corners by no more than 0.75% of the long side, the photo is resized only.
+
+

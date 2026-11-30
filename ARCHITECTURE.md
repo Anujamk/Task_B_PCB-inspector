@@ -84,8 +84,9 @@ problems never change a verdict, they add caveats (DECISIONS #10).
 | `missing` | Names of the MISSING parts. |
 | `display` | `ok_green` only for an OK with no caveat at all; `ok_amber` for an OK with any caveat; `missing` otherwise. |
 | `results_trustworthy` | `false` when any `high` caveat fired. |
-| `caveats[]` | `{code, severity, message}`; `severity` is `high` (`camera_moved`) or `warning` (`too_dark`, `too_bright`, `blurry`, `many_missing`, `stretched`, `unreliable_part`). `message` is plain English and says what to do. |
+| `caveats[]` | `{code, severity, message}`; `severity` is `high` (`camera_moved`: a part outside the photo after alignment, named; or many parts at the edge of their search area) or `warning` (`alignment_fallback`, `too_dark`, `too_bright`, `blurry`, `many_missing`, `stretched`, `unreliable_part`). `message` is plain English and says what to do. At most one caveat per code. |
 | `checks` | `{edge_count, edge_threshold, brightness_ratio, sharpness_ratio}`: the numbers behind the caveats. |
+| `alignment` | `{method, status, message}`. `method` is `homography` (the photo was warped onto the reference) or `resize` (resized only: the fit showed it was already in place, the fit was rejected, or feature-based alignment is switched off). `status` is `warning` when the fit was rejected (caveat `alignment_fallback`) or the photo was stretched (caveat `stretched`). |
 | `parts[]` | `name`, `verdict` (`PRESENT`/`MISSING`), `expected_box` and `matched_box` (`[x, y, w, h]` in **test-photo pixels**: the reference box through the inverse alignment transform), `offset` (matched − expected centre, test-photo px), `zncc`, `core`, `zncc_drop`, `core_drop`, `k`, `trigger` (`zncc`/`core`/`both`/null), `at_edge`, `reliable`, `warnings`. |
 
 UI rules:

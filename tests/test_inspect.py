@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import json
 from pathlib import Path
@@ -11,6 +12,7 @@ import numpy as np
 import pytest
 
 from cv import config
+from cv.align import METHOD_HOMOGRAPHY, METHOD_RESIZE, Aligner, map_points
 from cv.calibrate import StaleCalibrationError, calibrate
 from cv.inspect import (
     DISPLAY_MISSING,
@@ -25,6 +27,7 @@ from cv.inspect import (
 )
 from cv.io import load_image
 from cv.regions import PartsFile, load_parts
+from test_align import camera_move  # tests/test_align.py helper
 
 ROOT = Path(__file__).resolve().parent.parent
 BOARD = ROOT / "data" / "dev" / "test_board_1"
@@ -69,6 +72,15 @@ def inspector(reference, parts, cal):
 @pytest.fixture(scope="module")
 def inspector11(reference, parts11):
     return Inspector(reference, parts11, calibrate(reference, parts11))
+
+
+@pytest.fixture(scope="module")
+def inspector11_resize(inspector11, reference):
+    """Same board, resize-only alignment: the edge rule is the safety net for when
+    feature-based alignment falls back, so it is tested without a homography."""
+    insp = copy.copy(inspector11)
+    insp.aligner = Aligner(reference, method=METHOD_RESIZE)
+    return insp
 
 
 @pytest.fixture(scope="module")
@@ -152,8 +164,9 @@ def test_boxes_follow_the_photo_size(inspector, parts, reference) -> None:
 
 
 def test_offset_reports_the_drift(inspector, reference) -> None:
+    """8 px is below the snap limit: no warp, the per-part search finds the drift."""
     res = inspector.inspect(shifted(reference, 8, -6))
-    assert res.verdict == OK
+    assert res.verdict == OK and res.alignment.method == METHOD_RESIZE
     for p in res.parts:
         assert abs(p.offset[0] - 8) <= 4 and abs(p.offset[1] + 6) <= 4, (p.name, p.offset)
 
@@ -169,8 +182,8 @@ def test_one_missing_part_of_three_at_the_edge_does_not_fire(reference, parts11)
     assert "camera_moved" not in codes(res) and res.results_trustworthy
 
 
-def test_shift_beyond_tolerance_fires_high_but_keeps_verdicts(inspector11, reference) -> None:
-    res = inspector11.inspect(shifted(reference, 35, 0))  # tolerance 19 px
+def test_shift_beyond_tolerance_fires_high_but_keeps_verdicts(inspector11_resize, reference) -> None:
+    res = inspector11_resize.inspect(shifted(reference, 35, 0))  # tolerance 19 px
     assert res.checks.edge_threshold == 4 and res.checks.edge_count >= 4
     cav = next(c for c in res.caveats if c.code == "camera_moved")
     assert cav.severity == HIGH and "Retake the photo from the reference position" in cav.message
@@ -248,12 +261,13 @@ def no_caveats(monkeypatch) -> None:
     (lambda r: blur(r, 3), "blurry"),
     (lambda r: blur(r, 6), "many_missing"),
 ])
-def test_verdicts_identical_with_and_without_the_caveat(inspector11, reference, monkeypatch, make, code) -> None:
+def test_verdicts_identical_with_and_without_the_caveat(inspector11_resize, reference, monkeypatch, make,
+                                                         code) -> None:
     photo = make(reference)
-    with_cav = inspector11.inspect(photo)
+    with_cav = inspector11_resize.inspect(photo)
     assert code in codes(with_cav)
     no_caveats(monkeypatch)
-    without = inspector11.inspect(photo)
+    without = inspector11_resize.inspect(photo)
     assert code not in codes(without)
     assert verdicts(with_cav) == verdicts(without) and with_cav.verdict == without.verdict
 
@@ -289,6 +303,51 @@ def test_stretched_photo_gets_a_caveat(inspector, reference) -> None:
     h, w = reference.shape[:2]
     res = inspector.inspect(cv2.resize(reference, (w, int(h * 1.3))))
     assert res.alignment.status == "warning" and "stretched" in codes(res)
+
+
+# --- Feature-based alignment (homography) ----------------------------------------------
+
+# Camera moves that keep every part in view (zoomed out, so the board shrinks inside the frame).
+MOVES = {"rotated, further": dict(ang=5, zoom=0.85), "tilted, shifted": dict(tilt=0.1, zoom=0.9, dx=20, dy=-15)}
+
+
+@pytest.mark.parametrize("move", MOVES, ids=list(MOVES))
+@pytest.mark.parametrize("fname", sorted(LABELS))
+def test_moved_camera_still_gets_the_labelled_verdict(inspector, parts, fname, move) -> None:
+    photo, _ = camera_move(load_image(BOARD / fname).image, **MOVES[move])
+    res = inspector.inspect(photo)
+    expected = {n for n in LABELS[fname]["missing"] if n in {p.name for p in parts.parts}}
+    assert res.alignment.method == METHOD_HOMOGRAPHY
+    assert set(res.missing) == expected, (fname, [(p.name, round(p.zncc_drop, 1), round(p.core_drop, 1))
+                                                  for p in res.parts])
+    assert not codes(res) & (QUALITY_CODES | {"alignment_fallback"}), (codes(res), res.checks)  # black fill ignored
+
+
+def test_boxes_land_on_the_moved_parts(inspector, parts, reference) -> None:
+    photo, G = camera_move(reference, **MOVES["rotated, further"])
+    res = inspector.inspect(photo)
+    for p, part in zip(res.parts, parts.parts):
+        x, y, w, h = part.box
+        pts = map_points(G, [[x, y], [x + w, y], [x, y + h], [x + w, y + h]])
+        want = (*pts.min(axis=0), *(pts.max(axis=0) - pts.min(axis=0)))
+        assert np.abs(np.array(p.expected_box) - want).max() <= 2, (p.name, p.expected_box, want)
+        assert abs(p.offset[0]) <= 2 and abs(p.offset[1]) <= 2, (p.name, p.offset)
+
+
+def test_part_outside_the_photo_fires_camera_moved_naming_it(inspector11, reference) -> None:
+    res = inspector11.inspect(shifted(reference, 35, 0))  # U4's right edge leaves the frame
+    assert res.alignment.method == METHOD_HOMOGRAPHY and res.checks.edge_count == 0
+    cav = [c for c in res.caveats if c.code == "camera_moved"]
+    assert len(cav) == 1 and cav[0].severity == HIGH and "(U4)" in cav[0].message
+    assert not res.results_trustworthy and len(res.parts) == 11
+
+
+def test_unalignable_photo_is_checked_as_taken_with_a_caveat(inspector, reference) -> None:
+    res = inspector.inspect(np.random.default_rng(1).integers(0, 256, reference.shape, np.uint8))
+    assert res.alignment.method == METHOD_RESIZE and res.alignment.status == "warning"
+    cav = next(c for c in res.caveats if c.code == "alignment_fallback")
+    assert cav.severity == "warning" and "Couldn't line the photo up" in cav.message
+    assert res.display != DISPLAY_OK_GREEN and len(res.parts) == len(inspector.models)
 
 
 def test_progress_is_reported_per_part(reference, parts) -> None:

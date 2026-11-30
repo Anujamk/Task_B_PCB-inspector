@@ -18,6 +18,40 @@ DISPLAY_JPEG_QUALITY = 90
 # the resize visibly stretches parts, so the result carries a warning.
 ASPECT_TOLERANCE = 0.02
 
+# Feature-based alignment (step 5.1): keypoints -> ratio test -> MAGSAC homography
+# -> sanity checks -> warp; any failed check falls back to resize-only.
+# "homography" or "resize" (resize-only for every photo).
+ALIGN_METHOD = "homography"
+# "sift" or "orb" (opencv-python-headless 5.1 has no AKAZE). Comparison: step 5.1 report.
+ALIGN_DETECTOR = "sift"
+# Keypoints are found on a grey copy with this long side: time per photo stays
+# flat from 1 MP to 12 MP, and both images give keypoints at a similar scale.
+ALIGN_WORK_LONG_SIDE = 1024
+ALIGN_MAX_FEATURES = 4000
+# Lowe's ratio test: best match distance < this x second best. 0.75 is the usual
+# value; lower drops more of the ambiguous matches from repeated PCB patterns.
+ALIGN_RATIO = 0.75
+# MAGSAC inlier threshold, in working-size px (scaled to reference px).
+ALIGN_RANSAC_PX = 3.0
+ALIGN_MAX_ITERS = 5000
+# Sanity checks on the fit (cv/align.py check_homography). A fit outside any of
+# them is treated as wrong and the photo is resized only, with a caveat.
+ALIGN_MIN_INLIERS = 30  # consistent matches
+ALIGN_MIN_INLIER_RATIO = 0.25  # consistent / ratio-test matches
+ALIGN_MAX_ZOOM = 2.0  # board up to 2x bigger or smaller than with the same framing
+ALIGN_MAX_ANISOTROPY = 1.3  # ratio of the two axis scales at the photo centre
+ALIGN_MAX_PERSPECTIVE = 1.5  # max / min of the homography's w over the photo corners
+ALIGN_MIN_COVERAGE = 0.5  # share of the reference the warped photo must cover
+ALIGN_MIN_INLIER_SPREAD = 0.10  # inlier convex hull / reference area
+# Snap: when the fit moves the photo's corners by at most this fraction of the
+# reference's long side (vs a plain resize), resize-only is used instead of a warp:
+# half the search tolerance (9.5 px at 1264 px), drift calibration jittered for.
+# A near-identity warp only adds resampling blur (dev photos: sharpness 0.70 -> 0.66).
+ALIGN_SNAP_FRAC = 0.0075  # = 0.5 x SEARCH_TOLERANCE_FRAC (defined below)
+# A part with less than this share of its box inside the photo is "out of view":
+# HIGH camera_moved caveat naming it (its verdict is kept, as for every caveat).
+ALIGN_MIN_PART_IN_VIEW = 0.99
+
 # --- Part regions (cv/regions.py) ---------------------------------------------------
 
 # Each part is scaled so its short side is this many pixels: s = min(1, 96 / short_side).
