@@ -1,3 +1,25 @@
+# AI collaboration
+
+I built this project with an AI coding assistant (Claude Code). The rules it worked under are in [CLAUDE.md](CLAUDE.md):
+- plan before writing code, and wait for my OK;
+- stop at every checkpoint and show the numbers, without choosing for me;
+- ask before adding a dependency or changing a locked decision.
+
+Every checkpoint decision was mine. Below are the decisions where I went against the AI's suggestion or chose between its options, each with a chat excerpt or the numbers behind it.
+
+Full session logs, per phase, are in [chat_history/](chat_history/). Internal reasoning and long tool outputs are trimmed, and personal identifiers are redacted.
+
+| Phase | Log | Covers |
+|---|---|---|
+| 0 | [phase0_claude_code.md](chat_history/phase0_claude_code.md) | setup, run.bat, pinned dependencies (CP0) |
+| 1 | [phase1_claude_code.md](chat_history/phase1_claude_code.md) | practice data, label format (CP1) |
+| 2 | [phase2_claude_code.md](chat_history/phase2_claude_code.md) | CV core: scale, checks, calibration, k, photo quality, eval (CP2–CP4) |
+| 3 | [phase3_claude_code.md](chat_history/phase3_claude_code.md) | API (CP5) |
+| 4 | [phase4_claude_code.md](chat_history/phase4_claude_code.md) | UI (CP6–CP8) |
+| 5 | [phase5_claude_code.md](chat_history/phase5_claude_code.md) | feature-based alignment, full eval (CP9) |
+
+Decisions 8, 9, 10 and 11 shaped the method most.
+
 ## DECISION 1:
 AI suggested: ZNCC as the main score, colour histogram as the second score, and SSIM only for drawing the heatmap.
 I decided: Not to use heatmaps.
@@ -186,9 +208,21 @@ Evidence: on 40 photos × 11 parts under 5 synthetic camera moves (shift, up to 
 Also found: warping a photo that hadn't moved only blurred it. So when the fit moves the corners by no more than 0.75% of the long side, the photo is resized only.
 
 
+## CHAT EXCERPT 11:
+AI: This OpenCV build (5.1, headless) has only ORB and SIFT. AKAZE moved out of the main package in OpenCV 5, so testing it would mean a new dependency. [...] It then runs, for ORB and for SIFT, each with and without an ECC refinement step.
+Me: i just want you to implement homography for now 1. yes 2. a 4. cant get real photos
+
 
 ## DECISION 12:
 AI suggested: SIFT or ORB for the keypoint detector, with the numbers side by side; then for the full eval, leave-one-part-out in place of leave-one-board-out, plus a sweep of the spread floor.
 I decided: SIFT. Keep k = 3.8 and the spread floor at 0.01. Record "one board only, no leave-one-board-out" as a known limitation.
 Why: SIFT recovered the camera move more precisely (0.13 px vs 0.39 px) with the same verdicts, and its ~230 ms per photo is affordable. The eval gave no reason to move k or the floor, and re-tuning them on one board's fakes would only fit that board.
 Evidence: dev photos 18/18, colour-matched fakes 22/22, camera-moved photos 89/90 (the one error is a part rotated partly out of frame, and the photo is flagged HIGH); resize-only gets 0/90. Every k from 2.98 to 5.78 gets all still photos right. Choosing k from 10 parts and testing on the 11th gave 0 errors for every part. Floors from none to 0.02 give the identical range.
+
+
+## CHAT EXCERPT 12:
+Me: commit and push, also how safe is it implement sift or orb at this stage?
+AI: Fairly safe, because the step was built to fail back to the old behaviour. [...] One line turns it off: set ALIGN_METHOD = "resize" in cv/config.py. [...] Where the real risk is: a wrong fit that still passes the checks; no real photos yet; the checks for a believable fit are my picks, not tuned on data. [...] SIFT or ORB: both work equally well on the test numbers. SIFT is more precise; ORB is about twice as fast.
+Me: keep sift, plan 5.2
+AI: There is only one board (test_board_1), so leave-one-board-out can't be run as written.
+Me: 1. no second board 2. yes 3. separate
