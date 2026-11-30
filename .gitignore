@@ -19,3 +19,9 @@ wheels/
 ROADMAP.md
 DECISIONS.md
 ARCHITECTURE_OVERVIEW.md
+# Archify (local dev tool for diagrams): installed skills, lock file, render receipts and HTML viewer
+.claude/
+skills-lock.json
+architecture/*.json
+!architecture/candidate.json
+architecture/*.html

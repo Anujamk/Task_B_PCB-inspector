@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "PCB Inspector: offline architecture",
+    "output": "architecture/pcb-inspector.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/Anujamk/Task_B_PCB-inspector.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "8c18e5a28d0db435d94ec41b87017e9b6dbdf33a"
+    }
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    {
+      "id": "browser", "type": "frontend", "label": "Browser UI", "sublabel": "static/ HTML, JS, Konva",
+      "sources": [
+        { "path": "static/index.html", "line": 83, "end_line": 84, "label": "local Konva + main.js" },
+        { "path": "static/js/api.js", "line": 42, "end_line": 80, "label": "fetch /api/" },
+        { "path": "static/js/canvas.js", "line": 23, "end_line": 53, "label": "Konva box editor" }
+      ]
+    },
+    {
+      "id": "routes", "type": "backend", "label": "FastAPI routes", "sublabel": "app/main.py", "tag": "127.0.0.1 only", "emphasis": true,
+      "sources": [
+        { "path": "app/main.py", "line": 185, "end_line": 232, "label": "/api/ endpoints" },
+        { "path": "app/__main__.py", "line": 16, "end_line": 52, "label": "binds 127.0.0.1" }
+      ]
+    },
+    {
+      "id": "jobs", "type": "backend", "label": "CalibrationManager", "sublabel": "app/calibration_jobs.py",
+      "sources": [
+        { "path": "app/calibration_jobs.py", "line": 78, "end_line": 91, "label": "calibrate, then save" },
+        { "path": "app/calibration_jobs.py", "line": 117, "end_line": 145, "label": "staleness + Inspector cache" }
+      ]
+    },
+    {
+      "id": "store", "type": "backend", "label": "ProfileStore", "sublabel": "app/storage.py",
+      "sources": [
+        { "path": "app/storage.py", "line": 109, "end_line": 181, "label": "profile folder I/O" },
+        { "path": "app/storage.py", "line": 62, "end_line": 82, "label": "decode upload, atomic write" }
+      ]
+    },
+    {
+      "id": "io", "type": "backend", "label": "cv/io.py", "sublabel": "decode, EXIF rotate",
+      "sources": [ { "path": "cv/io.py", "line": 107, "end_line": 154 } ]
+    },
+    {
+      "id": "calibrate", "type": "backend", "label": "cv/calibrate.py", "sublabel": "200 jittered copies",
+      "sources": [
+        { "path": "cv/calibrate.py", "line": 179, "end_line": 218, "label": "jitter, median + spread, drop" }
+      ]
+    },
+    {
+      "id": "inspect", "type": "backend", "label": "cv/inspect.py", "sublabel": "drops, verdict, caveats", "emphasis": true,
+      "sources": [
+        { "path": "cv/inspect.py", "line": 226, "end_line": 275, "label": "Inspector.inspect" },
+        { "path": "cv/inspect.py", "line": 179, "end_line": 224, "label": "quality caveats" }
+      ]
+    },
+    {
+      "id": "align", "type": "backend", "label": "cv/align.py", "sublabel": "SIFT, MAGSAC homography",
+      "sources": [
+        { "path": "cv/align.py", "line": 205, "end_line": 293, "label": "Aligner" },
+        { "path": "cv/align.py", "line": 87, "end_line": 110, "label": "resize-only fallback" }
+      ]
+    },
+    {
+      "id": "regions", "type": "backend", "label": "cv/regions.py", "sublabel": "scale s, search window",
+      "sources": [ { "path": "cv/regions.py", "line": 104, "end_line": 204 } ]
+    },
+    {
+      "id": "score", "type": "backend", "label": "cv/score.py", "sublabel": "ZNCC + core vs ring",
+      "sources": [
+        { "path": "cv/score.py", "line": 265, "end_line": 312, "label": "zncc_match, score_crop" },
+        { "path": "cv/score.py", "line": 172, "end_line": 200, "label": "core vs ring" }
+      ]
+    },
+    {
+      "id": "deep", "type": "backend", "label": "cv/deep.py", "sublabel": "PatchCore-style features", "tag": "PLANNED, not built",
+      "sources": [ { "path": "CLAUDE.md", "line": 25, "end_line": 25, "label": "locked decision 1: later fallback" } ]
+    },
+    {
+      "id": "profiles", "type": "database", "label": "profiles/<id>/", "sublabel": "reference, parts, calibration",
+      "sources": [ { "path": "app/storage.py", "line": 1, "end_line": 15, "label": "folder layout" } ]
+    }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "app/: FastAPI layer, no CV maths", "wraps": ["routes", "jobs", "store"] },
+    { "kind": "region", "label": "cv/: OpenCV + NumPy only", "wraps": ["io", "calibrate", "inspect", "align", "regions", "score", "deep"] },
+    { "kind": "security-group", "label": "planned, not built", "wraps": ["deep"] }
+  ],
+  "connections": [
+    { "id": "ui-api", "from": "browser", "to": "routes", "label": "JSON + multipart /api/", "variant": "emphasis" },
+    { "id": "routes-store", "from": "routes", "to": "store", "label": "create board, decode photos" },
+    { "id": "routes-jobs", "from": "routes", "to": "jobs", "label": "save parts, get Inspector" },
+    { "id": "routes-inspect", "from": "routes", "to": "inspect", "label": "inspect(photo)", "variant": "emphasis" },
+    { "id": "jobs-calibrate", "from": "jobs", "to": "calibrate", "label": "calibrate(reference, parts)" },
+    { "id": "jobs-store", "from": "jobs", "to": "store", "label": "save calibration + parts" },
+    { "id": "store-io", "from": "store", "to": "io", "label": "load_image" },
+    { "id": "store-disk", "from": "store", "to": "profiles", "label": "atomic writes" },
+    { "id": "inspect-align", "from": "inspect", "to": "align", "label": "align" },
+    { "id": "inspect-regions", "from": "inspect", "to": "regions", "label": "crops" },
+    { "id": "inspect-score", "from": "inspect", "to": "score", "label": "score parts" },
+    { "id": "calibrate-score", "from": "calibrate", "to": "score", "label": "score copies" },
+    { "id": "score-deep", "from": "score", "to": "deep", "label": "fallback (planned)", "variant": "dashed" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Offline", "items": ["Server binds 127.0.0.1 only", "All JS, CSS, fonts and Konva served from static/", "Test photos are never written to disk"] },
+    { "dot": "emerald", "title": "Decision", "items": ["drop = (median - score) / max(spread, 0.01)", "MISSING if ZNCC or core drop > k = 3.8", "Tunable numbers live in cv/config.py"] },
+    { "dot": "slate", "title": "Planned", "items": ["cv/deep.py does not exist yet", "Deep features only as a fallback behind the scorer interface (locked decision 1)"] }
+  ]
+}

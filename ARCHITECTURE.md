@@ -1,5 +1,134 @@
 # Architecture
 
+This document has four parts:
+1. **[Overview](#overview):** the layers and the pipeline.
+2. **[Trade-offs](#trade-offs):** what was chosen, what was given up, and why.
+3. **[Data formats](#data-formats):** the exact file formats.
+4. **[API](#api-agreed-at-cp5-all-paths-under-api):** the exact API contract.
+
+The evidence behind each choice is in `results/` and [AI_COLLAB.md](AI_COLLAB.md).
+
+## Overview
+
+![PCB Inspector architecture: browser → FastAPI app/ → cv/ pipeline → profiles/ on disk](architecture/pcb-inspector.svg)
+
+Diagram made with Archify from [architecture/candidate.json](architecture/candidate.json). Every box cites the source lines it was drawn from, at commit `8c18e5a`. `cv/deep.py` (dashed frame) is a planned fallback and does not exist yet.
+
+### Layers
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Browser  static/   index.html · css · js (api, canvas, parts, inspect,       │
+│                    results) · vendor/konva.min.js · fonts       no build step │
+└───────────────────────────────┬──────────────────────────────────────────────┘
+                                │ HTTP: JSON + multipart, 127.0.0.1 only
+┌───────────────────────────────▼──────────────────────────────────────────────┐
+│ app/  FastAPI: transport only, no CV maths                                   │
+│   main.py             routes, upload limits, error → HTTP status             │
+│   schemas.py          Pydantic models; cv results → JSON                     │
+│   storage.py          ProfileStore: profiles/<id>/, atomic writes            │
+│   calibration_jobs.py thread pool, progress, staleness, Inspector cache      │
+│   __main__.py         pick a free port, start uvicorn, open the browser      │
+└───────────────────────────────┬──────────────────────────────────────────────┘
+                                │ plain Python calls: NumPy arrays, dataclasses
+┌───────────────────────────────▼──────────────────────────────────────────────┐
+│ cv/   OpenCV + NumPy only (no FastAPI imports); usable from tools/ and tests/│
+│   io.py        decode, fix EXIF rotation, display copy                       │
+│   regions.py   validate parts; per-part scale, search window, padded crop    │
+│   align.py     SIFT → MAGSAC homography → sanity checks → warp | resize-only │
+│   score.py     ZNCC match + core-vs-ring check                               │
+│   calibrate.py 200 jittered copies per part → median + spread per check      │
+│   inspect.py   align → score → drops → verdicts → photo caveats              │
+│   config.py    every tunable number, in one place                            │
+└───────────────────────────────┬──────────────────────────────────────────────┘
+                                ▼
+          profiles/<id>/  reference.* · display.jpg · meta.json ·
+                          parts.json · calibration.json
+```
+
+Each layer only calls the one below it. Because `cv/` has no web code, the evaluation (`tools/eval.py`) and most tests run the exact production pipeline without a server.
+
+Test photos are never written to disk.
+
+### Pipeline
+
+```
+ SET UP (once per board)                       INSPECT (each test photo, ~0.3 s at 12 MP)
+ ───────────────────────                       ─────────────────────────────────────────
+ reference photo + named boxes                 test photo (any size, EXIF-rotated)
+          │                                              │
+          ▼                                              ▼
+ per part: scale s = min(1, 96 / short side)   1 ALIGN onto the reference grid
+ padded crop of the reference                    SIFT keypoints (long side 1024) → ratio test 0.75
+          │                                      → MAGSAC homography → sanity checks
+          ▼                                        (≥ 30 inliers, zoom 0.5–2×, no mirror, no fold,
+ 200 jittered copies                                covers ≥ 50 % of the board, …)
+ (shift, ±0.5° rotation, ±15 % gain,             fails → resize only + "couldn't line up" warning
+  ±5 % tint, blur, noise)                        tiny move (≤ 0.75 % of long side) → resize only (no blur)
+          │                                              │
+          ▼                                              ▼
+ score every copy with the two checks          2 SCORE each part (scaled by the same s)
+ → per check: median + spread (std)              ZNCC in a ±1.5 % search window → best position
+          │                                      core vs ring at that position
+          ▼                                              │
+ calibration.json ────────────────────────────►          ▼
+                                               3 DECIDE  drop = (median − score) / max(spread, 0.01)
+                                                 MISSING if ZNCC drop > 3.8 OR core drop > 3.8
+                                                         │
+                                                         ▼
+                                               4 PHOTO   verdict OK / MISSING (never "not inspected")
+                                                 caveats: camera moved / part out of view (HIGH),
+                                                 alignment fallback, dark, bright, blurry,
+                                                 many missing, stretched, unreliable part (WARNING)
+                                                 boxes mapped back to test-photo pixels
+```
+
+### The two checks
+
+**ZNCC** (`cv2.matchTemplate`, `TM_CCOEFF_NORMED`, greyscale) slides the reference crop of the part over a small search window in the test photo.
+- It returns the best match position and a score from −1 to 1.
+- Subtracting the mean and dividing by the standard deviation makes the score ignore overall brightness and contrast.
+- Pins and pads dominate the texture, so ZNCC is good at **locating** a part.
+- But a bare footprint with its pads can still match fairly well.
+
+**Core vs ring** asks whether the **centre** of the box, at the matched position, still looks like a part.
+- It compares the colour histogram of the box's core (the middle 60 %) with the ring of board just outside the box, in the same photo. Other annotated boxes are cut out of the ring.
+- If the part is gone, the core shows bare board and its histogram moves towards the ring's.
+- Both regions come from the same photo, so a lighting change hits both and largely cancels.
+- Greyish pixels (max − min of B, G, R < 25) are binned by brightness relative to the median rather than by hue. On a green board, a grey chip and grey solder would otherwise be confused.
+
+Hence the rule: **pins locate, centre decides.** Either check alone can flag a part.
+
+### Why normalized drop
+
+The raw scores of different parts live on different scales.
+- A large chip (UP) scores ZNCC 0.93 ± 0.04 when present.
+- A small diode (D3) scores 0.985 ± 0.005.
+
+A single raw threshold would be too strict for one and too loose for the other. Calibration measures each part's own "present" median and spread on 200 jittered copies of the reference. Inspection then asks how many spreads the score fell. Two consequences:
+- One k (3.8) works for every part.
+- No missing examples are ever needed to set it up.
+
+The spread floor (0.01) stops a part whose copies barely vary from turning tiny noise into a big drop.
+
+## Trade-offs
+
+| Area | Chosen | Given up | Why |
+|---|---|---|---|
+| Overall approach | Classical CV with one reference photo per board | A trained detector or anomaly model (e.g. PatchCore) | Only one board and a handful of photos exist; the board layout is fixed, which classical template checks exploit; every number can be explained. Deep features stay possible as a fallback behind the same scorer interface. |
+| Shape check | ZNCC in greyscale | ZNCC in colour; SSIM; edge maps | Colour is the other check's job (colour ZNCC would count it twice) and grey is 2–3× faster. ZNCC ignores gain and offset, so brightness changes don't move it. |
+| Colour check | Core vs ring in the **same** photo | Box vs reference colour histogram (built, then dropped) | The reference histogram compares across photos, so lighting changes hit it. It could only clear ZNCC false alarms, while the real failure was **missed** large chips. Core vs ring can flag a missing part and cancels lighting. Board #1 had zero errors without the histogram. |
+| Decision rule | Normalized drop per part and check; MISSING if **either** drop > k | Fixed thresholds per check; a learned decider; requiring both checks | No missing examples are needed. One k fits every part type. A missed part is the expensive error, so either check may flag. |
+| Spread | Standard deviation of 200 jittered copies, floor 0.01 | median − min, MAD, 50 copies | std was the most repeatable over 8 calibration seeds; 50 copies doubled the variation. In the floor sweep, values from none to 0.02 gave the identical zero-error range. |
+| k | 3.8 | Re-tuning to the middle of the range (≈ 4.4) | Any k from 2.98 to 5.78 makes zero errors on board #1. Leave-one-part-out gave 0 errors for every part. Re-tuning on one board's fakes would only fit that board. |
+| Working scale | Per part `s = min(1, 96 / short side)`, INTER_AREA | 32 / 48 / 64 px | It is fast (ZNCC 15 ms per 12 MP photo). At 48 px the UP chip's pins aliased. |
+| Alignment | SIFT → MAGSAC homography → sanity checks → warp; resize-only fallback with a warning | ORB (faster, less precise); AKAZE (needs opencv-contrib, an extra dependency); ECC refinement; always warping | A homography is the exact model for a flat board seen from two positions. SIFT recovered known moves within 0.13 px (ORB 0.39). The per-part search absorbs the small error left over, so ECC is not needed. Warping a photo that hasn't moved only blurs it, hence the snap rule. |
+| Bad photos | Soft caveats only: every photo still gets OK / MISSING with all part results | A "not inspected" verdict | A rule that throws a photo out would also throw away real MISSING results. The user sees every result, plus a plain-English reason and what to do. |
+| Calibration time | Calibrate once when the board is saved (6–16 s) | Calibrating on every inspection; fewer copies | Inspection stays at about 0.3 s per photo. The result is stored in calibration.json and redone automatically if a setting changes. |
+| Front end | FastAPI + plain HTML/CSS/JS + Konva | React / Node / a build step | Offline and simple: no toolchain to install, and every file ships in `static/`. |
+| Storage | One folder per board (`profiles/<id>/`), JSON files, atomic writes | A database | A single user on one laptop. The files can be read and edited by hand. |
+| Packaging | venv + `run.bat` | A single executable | Simpler to build and debug. It needs Python 3.14 installed once. |
+
 ## Data formats
 
 Agreed at checkpoint CP1. The same `parts.json` format is used by the dev
