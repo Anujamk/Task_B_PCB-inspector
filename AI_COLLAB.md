@@ -186,3 +186,9 @@ Evidence: on 40 photos × 11 parts under 5 synthetic camera moves (shift, up to 
 Also found: warping a photo that hadn't moved only blurred it. So when the fit moves the corners by no more than 0.75% of the long side, the photo is resized only.
 
 
+
+## DECISION 12:
+AI suggested: SIFT or ORB for the keypoint detector, with the numbers side by side; then for the full eval, leave-one-part-out in place of leave-one-board-out, plus a sweep of the spread floor.
+I decided: SIFT. Keep k = 3.8 and the spread floor at 0.01. Record "one board only, no leave-one-board-out" as a known limitation.
+Why: SIFT recovered the camera move more precisely (0.13 px vs 0.39 px) with the same verdicts, and its ~230 ms per photo is affordable. The eval gave no reason to move k or the floor, and re-tuning them on one board's fakes would only fit that board.
+Evidence: dev photos 18/18, colour-matched fakes 22/22, camera-moved photos 89/90 (the one error is a part rotated partly out of frame, and the photo is flagged HIGH); resize-only gets 0/90. Every k from 2.98 to 5.78 gets all still photos right. Choosing k from 10 parts and testing on the 11th gave 0 errors for every part. Floors from none to 0.02 give the identical range.

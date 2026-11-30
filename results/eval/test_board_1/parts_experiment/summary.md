@@ -1,10 +1,10 @@
 # Evaluation: test_board_1, parts_experiment.json
 
-k = 3.8; 11 parts; 18 dev photos + 22 colour-matched fakes (separate group).
+k = 3.8; spread floor 0.01; alignment homography (sift); 11 parts; 18 dev photos (headline); 22 colour-matched fakes; 90 camera-moved photos (5 synthetic moves of each dev photo). Only the dev photos count in the headline; the others are separate groups.
 
 ## 1. Calibration
 
-8.2 s for 11 parts.
+7.9 s for 11 parts.
 
 | part | zncc median | zncc spread | core median | core spread | ring kept | reliable | warnings |
 |---|---|---|---|---|---|---|---|
@@ -26,10 +26,11 @@ k = 3.8; 11 parts; 18 dev photos + 22 colour-matched fakes (separate group).
 |---|---|---|---|---|---|---|---|---|
 | dev photos (headline) | 198 | 31 | 0 | 0 | 167 | 1.000 | 1.000 | 18/18 |
 | colour-matched fakes | 242 | 22 | 0 | 0 | 220 | 1.000 | 1.000 | 22/22 |
+| camera-moved (synthetic) | 990 | 155 | 1 | 0 | 834 | 0.994 | 1.000 | 89/90 |
 
 False alarms on complete boards (perturbed controls): 0 of 33 part checks on 3 photos.
 
-### Per set (all groups)
+### Per set (still photos)
 
 | set | group | part checks | TP | FP | FN | precision | recall |
 |---|---|---|---|---|---|---|---|
@@ -55,7 +56,7 @@ False alarms on complete boards (perturbed controls): 0 of 33 part checks on 3 p
 | R3_b | 0 | 0 | 0 | 0 | - | - |
 | R4 | 0 | 0 | 0 | 0 | - | - |
 
-## 3. Separation per part (all groups)
+## 3. Separation per part (still photos: dev + colour-matched)
 
 Drop = max of the two checks' normalized drops. A present part needs drop <= k, a missing one drop > k.
 
@@ -73,10 +74,11 @@ Drop = max of the two checks' normalized drops. A present part needs drop <= k, 
 | R3_b | 2.115 | 1.685 | 8.913 | 5.113 | 2 |
 | R4 | 2.031 | 1.769 | 7.340 | 3.540 | 2 |
 
-Wrong part verdicts: 0
+Wrong part verdicts (all groups): 1:
 
+- U4 in tp_05_D3.webp @ rotate 3 deg (camera-moved): label PRESENT, verdict MISSING, zncc drop 3.9, core drop 1.4
 
-## 4. Photos
+## 4. Photos (still)
 
 | photo | group | verdict | display | missing | caveats |
 |---|---|---|---|---|---|
@@ -123,8 +125,63 @@ Wrong part verdicts: 0
 
 Caveat counts: none
 
-## 5. Timing
+## 5. Camera moved (synthetic, separate group)
 
-- Calibration: 8.2 s (11 parts).
-- Inspection per photo: median 41 ms, max 44 ms.
-- At 4000x2684 (upscaled): calibration 16.3 s; inspection median 92 ms over 5 photos.
+Every dev photo warped by a known camera move, then inspected with the app's feature-based alignment (sift keypoints -> homography) and again with resize-only alignment. Edges are replicated, so a part that leaves the frame shows smeared border pixels.
+
+| move | aligned: photos right | part errors | HIGH caveat | fallbacks | resize-only: photos right | part errors | HIGH caveat |
+|---|---|---|---|---|---|---|---|
+| shift 25,15 px | 18/18 | 0 | 0 | 0 | 0/18 | 153 | 18 |
+| rotate 3 deg | 17/18 | 1 | 17 | 0 | 0/18 | 159 | 9 |
+| rotate 8 deg, zoom 0.85 | 18/18 | 0 | 0 | 0 | 0/18 | 167 | 13 |
+| zoom 0.8 | 18/18 | 0 | 0 | 0 | 0/18 | 167 | 17 |
+| tilt 0.12, zoom 0.9 | 18/18 | 0 | 0 | 0 | 0/18 | 167 | 18 |
+
+Aligned errors on a photo carrying a HIGH caveat (user told to retake): 1 of 1.
+
+## 6. Choosing k: zero-error range and leave-one-part-out
+
+Zero-error range = every k that gets every part check right (worst present drop <= k < smallest missing drop). Only one board exists, so leave-one-board-out is replaced by leave-one-part-out: k is set to the middle of the other parts' range, then tested on the part left out.
+
+| rows | lowest k | highest k (exclusive) | k = 3.8 inside |
+|---|---|---|---|
+| dev photos | 2.982 | 26.691 | yes |
+| dev + colour-matched | 2.982 | 5.780 | yes |
+| camera-moved (aligned) | 3.859 | 23.590 | NO |
+
+Leave-one-part-out on the still photos:
+
+| part left out | others: k range | k chosen | part's own range | errors on the part |
+|---|---|---|---|---|
+| UP | 2.982 to 7.169 | 5.076 | 2.626 to 5.780 | 0 |
+| U4 | 2.658 to 5.780 | 4.219 | 2.982 to 7.169 | 0 |
+| U2 | 2.982 to 5.780 | 4.381 | 1.922 to 14.081 | 0 |
+| L1 | 2.982 to 5.780 | 4.381 | 2.329 to 41.550 | 0 |
+| Y1 | 2.982 to 5.780 | 4.381 | 1.830 to 24.361 | 0 |
+| D3 | 2.982 to 5.780 | 4.381 | 2.658 to 13.019 | 0 |
+| C5_top | 2.982 to 5.780 | 4.381 | 1.518 to 14.831 | 0 |
+| C7 | 2.982 to 5.780 | 4.381 | 1.587 to 10.246 | 0 |
+| R1 | 2.982 to 5.780 | 4.381 | 1.936 to 9.030 | 0 |
+| R3_b | 2.982 to 5.780 | 4.381 | 2.115 to 8.913 | 0 |
+| R4 | 2.982 to 5.780 | 4.381 | 2.031 to 7.340 | 0 |
+
+Chosen k ranged 4.22 to 5.08; total errors on left-out parts: 0.
+
+## 7. Spread floor sweep (still photos)
+
+drop = (median - score) / max(spread, floor). The floor only matters for parts whose jitter spread is below it; the scores don't change, so drops are recomputed from the same rows.
+
+| floor | parts held up (zncc / core) | lowest k | highest k (exclusive) | range ratio hi/lo | errors at k = 3.8 |
+|---|---|---|---|---|---|
+| none | 0 / 0 | 2.982 | 5.780 | 1.938 | 0 |
+| 0.005 | 0 / 1 | 2.982 | 5.780 | 1.938 | 0 |
+| 0.01 (current) | 1 / 3 | 2.982 | 5.780 | 1.938 | 0 |
+| 0.02 | 8 / 6 | 2.982 | 5.780 | 1.938 | 0 |
+| 0.03 | 9 / 10 | 2.626 | 4.340 | 1.653 | 0 |
+
+## 8. Timing
+
+- Calibration: 7.9 s (11 parts).
+- Inspection per still photo: median 228 ms, max 324 ms.
+- Inspection per camera-moved photo (warped): median 236 ms, max 490 ms.
+- At 4000x2684 (upscaled): calibration 15.9 s; inspection median 288 ms unmoved, 295 ms moved (rotate 8 deg, zoom 0.85; warped) over 5 photos each; 3 photos per check is about 0.9 s at worst.

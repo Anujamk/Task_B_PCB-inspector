@@ -4,6 +4,8 @@
 
 ## Known limitations
 
+- **Evaluated on one board.** Only one dev board was available, so leave-one-board-out could not run. Leave-one-part-out stands in: k chosen from 10 parts got the 11th right for every part (`results/eval/summary.md`). How well k = 3.8 carries over to a different board is untested.
+
 - **Alignment is tested on synthetic camera moves only.** Feature-based alignment (keypoints → homography) undoes shift, rotation, zoom and tilt; on 40 dev photos × 5 synthetic moves (up to 8° rotation, 0.8× zoom, tilt) every verdict was right, except where a part left the frame, which is flagged. No real re-shot photos were available. A real camera move also brings parallax on tall parts (a homography assumes a flat board) and lighting changes, which synthetic warps don't have.
 - **Parts outside the photo.** If the photo is framed tighter than the reference, a part partly outside it reads as missing; the photo gets the "camera moved" warning naming that part ("Part of the board is outside this photo (U4) ...").
 - **When alignment can't find a believable fit** (very different view, heavy blur, a different board), the photo is checked as taken (resize-only) with the warning "Couldn't line the photo up with the reference ...". Then only drift within ±1.5% of the long side is absorbed; a 3° rotation gives mostly MISSING plus "Many parts are missing".
